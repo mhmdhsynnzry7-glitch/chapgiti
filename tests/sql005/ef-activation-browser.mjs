@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
+import http from "node:http";
+import { browserPort } from "../browser-port.mjs";
+import { forwardUpgrade } from "../loopback-upgrade.mjs";
 import { ticketReleaseBrowser } from "./ticket-release-browser.mjs";
 import { spawn } from "node:child_process";
 import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  readFileSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [api, base, artifactRoot] = process.argv.slice(2);
+const [api, base, artifactRoot, scenario] = process.argv.slice(2);
 for (const origin of [api, base])
   assert.equal(new URL(origin).hostname, "127.0.0.1");
 assert.match(artifactRoot, /^\.qa[\\/]ef-activation-[a-f0-9]{32}$/);
@@ -24,7 +28,30 @@ for (const key of Object.keys(environment))
   )
     delete environment[key];
 const development = process.env.CHAP_SQL_BROWSER_DEVELOPMENT === "true";
-const output = createWriteStream(artifactRoot + "/next-browser.log");
+delete environment.CHAP_PRESENCE_FIXTURE;
+delete environment.CHAP_PRESENCE_ORDER;
+const output = createWriteStream(artifactRoot + (scenario === "presence" ? "/next-presence.log" : "/next-browser.log"));
+const webPort = scenario === "presence" ? await browserPort() : new URL(base).port;
+let gateway;
+if (scenario === "presence") {
+  const pattern = readFileSync("deploy/iis/web.config", "utf8").match(/<rule name="Giti SignalR"[^>]*>\s*<match url="([^"]+)"/);
+  assert.ok(pattern, "actual IIS SignalR routing rule");
+  const rule = new RegExp(pattern[1], "i");
+  const backend = url => rule.test(new URL(url, base).pathname.slice(1));
+  gateway = http.createServer((req, res) => {
+    const upstream = http.request({ hostname: "127.0.0.1", port: backend(req.url) ? new URL(api).port : webPort,
+      path: req.url, method: req.method, headers: { ...req.headers, "x-naghsh-client-ip": "127.0.0.2" } }, response => {
+      res.writeHead(response.statusCode, response.headers); response.pipe(res);
+    });
+    upstream.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    res.on("close", () => upstream.destroy()); req.pipe(upstream);
+  });
+  gateway.on("upgrade", (req, socket, head) => {
+    if (!backend(req.url)) return socket.destroy();
+    forwardUpgrade(req, socket, head, new URL(api).port);
+  });
+  await new Promise((resolve, reject) => gateway.once("error", reject).listen(new URL(base).port, "127.0.0.1", resolve));
+}
 const web = spawn(
   process.execPath,
   [
@@ -33,7 +60,7 @@ const web = spawn(
     "--hostname",
     "127.0.0.1",
     "--port",
-    new URL(base).port,
+    String(webPort),
   ],
   {
     cwd: path.resolve("frontend"),
@@ -45,6 +72,7 @@ const web = spawn(
       CHAP_GITI_VERIFY_BUILD: "true",
       SITE_URL: base,
       DOTNET_API_URL: api,
+      TRUST_IIS_PROXY: scenario === "presence" ? "true" : "false",
       INDEXING_ENABLED: "false",
     },
   },
@@ -79,6 +107,22 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   assert.ok(ready, "Isolated frontend readiness");
+  if (scenario === "presence") {
+    const { presenceBrowser } = await import("./presence-browser.mjs");
+    await presenceBrowser({ chromium, api, base, check });
+  } else await verifyActivation();
+  writeFileSync(artifactRoot + (scenario === "presence" ? "/presence-browser-result.json" : "/sql-browser-result.json"),
+    JSON.stringify({ checks, browserErrors, operationalAccess: false, realSms: false, realPush: false }, null, 2));
+} finally {
+  await browser?.close();
+  if (gateway) { gateway.closeAllConnections(); gateway.close(); }
+  if (web.exitCode === null)
+    await new Promise((resolve) =>
+      spawn("taskkill.exe", ["/PID", String(web.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).once("exit", resolve));
+  output.end();
+}
+
+async function verifyActivation() {
   browser = await chromium.launch({
     headless: true,
     executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -185,22 +229,4 @@ try {
     "SQL-backed customer catalog and magazine pages have no browser runtime errors",
   );
   await ticketReleaseBrowser({browser,base,check,artifacts:artifactRoot});
-  writeFileSync(
-    artifactRoot + "/sql-browser-result.json",
-    JSON.stringify(
-      { checks, browserErrors, operationalAccess: false, realSms: false },
-      null,
-      2,
-    ),
-  );
-} finally {
-  await browser?.close();
-  if (web.exitCode === null)
-    await new Promise((resolve) =>
-      spawn("taskkill.exe", ["/PID", String(web.pid), "/T", "/F"], {
-        windowsHide: true,
-        stdio: "ignore",
-      }).once("exit", resolve),
-    );
-  output.end();
 }

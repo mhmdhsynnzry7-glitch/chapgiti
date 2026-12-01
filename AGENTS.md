@@ -570,6 +570,7 @@ A financial proposal contains the numeric toman amount and included scope. Owner
 ### Customer workflow and operational boundaries
 
 - Preserve the seven approved customer estimate rows and the full internal pricing snapshot. A confirmed cut tariff with no numerical changes needs no new revision.
+- Support presence belongs to the existing authenticated SignalR connections. Scope decisions to the recipient and ticket, confirm rendered message IDs in SQL, recheck before external delivery and never send SMS for ordinary support. Exercise real Chrome visibility, distinct devices and the disposable SQL outbox.
 - The notification bell contains the paginated inbox. Keep per-recipient persistence, read acknowledgements, SignalR, polling and menu badges.
 - The authenticated owner can continue the open conversation for their order. Replies do not implicitly request a customer action. Ticket attachments stay in private storage and never approve or replace an order PDF.
 - Use the locked server version for order actions. Replacing pending or previously accepted final terms requires an explicit revision and fresh customer consent. Retain previous consent and all file/quote histories.

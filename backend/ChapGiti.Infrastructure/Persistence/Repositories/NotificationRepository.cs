@@ -5,7 +5,7 @@ using ChapGiti.Application.Notifications;
 
 namespace ChapGiti.Infrastructure.Persistence.Repositories;
 
-internal sealed class NotificationRepository(SqlStore db) : INotificationRepository
+internal sealed class NotificationRepository(SqlStore db, TimeProvider? clock = null) : INotificationRepository
 {
     private Task<T> Retry<T>(Func<Task<T>> operation) => SqlDeadlockRetry.Run(operation, db.InTransaction);
     public Task<bool> SupportsNotifications() => db.SupportsNotifications();
@@ -37,17 +37,35 @@ internal sealed class NotificationRepository(SqlStore db) : INotificationReposit
             item.EventType, item.EntityKind, item.EntityId, item.Title, item.Body, item.TargetPath, item.CreatedAt)) != null;
     }
 
-    private IQueryable<Models.Notification> Owned(NotificationRecipient r)
+    private IQueryable<Models.Notification> RecipientRows(NotificationRecipient r)
     {
         _=OwnerColumn(r);
-        return db.Context.Notifications.AsNoTracking().Where(n=>n.RecipientKind==r.Kind&&(r.Kind=="customer"?n.CustomerId==r.Id:n.AdminEmail==r.Id));
+        return db.Context.Notifications.AsNoTracking()
+            .Where(n => n.RecipientKind == r.Kind && (r.Kind == "customer" ? n.CustomerId == r.Id : n.AdminEmail == r.Id));
+    }
+    private IQueryable<Models.Notification> Owned(NotificationRecipient r)
+    {
+        var cutoff = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime - SupportPresencePolicy.ReceiptWindow;
+        return RecipientRows(r).Where(n => n.EventType != SupportPresencePolicy.LiveRead &&
+            (n.EventType != SupportPresencePolicy.LiveMessage || n.CreatedAt <= cutoff));
+    }
+
+    // Same transaction as the authenticated read receipt. The durable deduplication key stays unchanged.
+    public async Task AcknowledgeConversation(NotificationRecipient recipient, string ticketId)
+    {
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        await RecipientRows(recipient).Where(n => n.EventType == SupportPresencePolicy.LiveMessage && n.EntityId == ticketId &&
+            db.Context.TicketMessages.Any(m => m.TicketId == ticketId && m.Id == n.DedupeKey.Substring(SupportPresencePolicy.MessageKeyPrefix.Length) &&
+                m.Actor == (recipient.Kind == "customer" ? "admin" : "customer") && m.ReadAt != null))
+            .ExecuteUpdateAsync(set => set.SetProperty(n => n.EventType, SupportPresencePolicy.LiveRead)
+                .SetProperty(n => n.ReadAt, n => n.ReadAt ?? (n.CreatedAt > now ? n.CreatedAt : now)));
     }
     public async Task<List<NotificationItem>> ListNotifications(NotificationRecipient r,int skip,int take) =>
         (await Retry(()=>Owned(r).OrderByDescending(n=>n.Sequence).Skip(skip).Take(take).Select(n=>new{n.Id,n.EventType,n.EntityKind,n.EntityId,n.Title,n.Body,n.TargetPath,n.CreatedAt,n.ReadAt,
             OrderCode=db.Context.Orders.Where(o=>(r.Kind=="admin" || o.CustomerId==r.Id) && (
                 n.EntityKind=="order" && o.Id==n.EntityId || n.EntityKind=="ticket" && db.Context.Tickets.Any(t=>t.Id==n.EntityId && t.OrderId==o.Id && t.CustomerId==o.CustomerId)))
                 .Select(o=>o.Code).FirstOrDefault()}).ToListAsync()))
-        .Select(n=>new NotificationItem(n.Id,n.EventType,n.EntityKind,n.EntityId,n.Title,n.Body,n.TargetPath,EfRows.Stamp(n.CreatedAt)!,EfRows.Stamp(n.ReadAt),n.OrderCode)).ToList();
+        .Select(n=>new NotificationItem(n.Id,n.EventType == SupportPresencePolicy.LiveMessage ? SupportPresencePolicy.Message : n.EventType,n.EntityKind,n.EntityId,n.Title,n.Body,n.TargetPath,EfRows.Stamp(n.CreatedAt)!,EfRows.Stamp(n.ReadAt),n.OrderCode)).ToList();
     public Task<long> CountNotifications(NotificationRecipient r) => Retry(()=>Owned(r).LongCountAsync());
     public async Task<NotificationSummary> NotificationSummary(NotificationRecipient r) => new(await Retry(()=>Owned(r).LongCountAsync(n=>n.ReadAt==null)),await Retry(()=>Owned(r).MaxAsync(n=>(long?)n.Sequence))??0);
     public async Task<bool> ReadNotification(NotificationRecipient r,string id,string now){var time=EfRows.Date(now);return await Retry(()=>Owned(r).Where(n=>n.Id==id).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.ReadAt,n=>n.ReadAt??(n.CreatedAt>time?n.CreatedAt:time))))==1;}

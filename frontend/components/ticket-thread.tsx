@@ -16,10 +16,11 @@ import { Send, MessageSquare } from "lucide-react";
 import { createRequestId } from "@/lib/request-id";
 import { customerApi } from "@/lib/customer-client";
 import type { TicketThreadResult } from "@/lib/api-contracts";
-import { ticketStatuses, type TicketMessage } from "@/lib/tickets";
+import { ticketStatuses } from "@/lib/tickets";
 import { connectRealtime } from "@/lib/realtime-client";
 import { uniqueById } from "@/lib/realtime-connection";
 import TicketAttachments from "./ticket-attachments";
+import { observeVisibleMessages } from "@/lib/ticket-read-receipts";
 import { defaultTicketLimits, ticketTime } from "@/lib/tickets";
 
 export default function TicketThread({
@@ -67,18 +68,21 @@ export default function TicketThread({
     const next = await request("");
     if (version !== sequence.current) return;
     setData(next);
-    const incoming = (next.messages as TicketMessage[]).filter(
-      (m) => m.actor === (admin ? "customer" : "admin") && !m.read_at,
-    );
-    const latest = incoming.at(-1);
-    if (!next.readOnly && latest && document.visibilityState === "visible" && document.hasFocus()) {
-      await request("/read", {
-        method: "POST",
-        body: JSON.stringify({ throughId: latest.id }),
-      });
-      window.dispatchEvent(new Event("chap:notifications-refresh"));
-    }
-  }, [request, admin]);
+  }, [request]);
+  const receiptRequest = useRef(false);
+  useEffect(() => {
+    if (!transcript.current || data.readOnly) return;
+    return observeVisibleMessages(transcript.current, async messageIds => {
+      if (receiptRequest.current) return false;
+      receiptRequest.current = true;
+      try {
+        await request("/read", { method: "POST", body: JSON.stringify({ messageIds }) });
+        window.dispatchEvent(new Event("chap:notifications-refresh"));
+        await refresh();
+        return true;
+      } finally { receiptRequest.current = false; }
+    });
+  }, [data.messages, data.readOnly, request, refresh]);
   useEffect(() => {
     let live = false,
       disposed = false;
@@ -207,6 +211,7 @@ export default function TicketThread({
           <article
             key={item.id}
             data-message-id={item.id}
+            data-unread-incoming={!item.read_at && item.actor === (admin ? "customer" : "admin") ? "true" : undefined}
             className={"ticket-bubble " + item.actor}
           >
             <div>

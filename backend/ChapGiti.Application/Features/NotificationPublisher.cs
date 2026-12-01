@@ -5,9 +5,10 @@ using ChapGiti.Application.Realtime;
 namespace ChapGiti.Application.Features;
 
 /// <summary>Projects committed business events into the in-app channel, inside the caller's UoW.</summary>
-public sealed class NotificationPublisher(INotificationRepository repository, CommittedUpdates? updates = null, INotificationDeliveryQueue? delivery = null)
+public sealed class NotificationPublisher(INotificationRepository repository, CommittedUpdates? updates = null, INotificationDeliveryQueue? delivery = null,
+    IConversationPresence? presence = null, TimeProvider? clock = null)
 {
-    public async Task Publish(BusinessNotification notification)
+    public async Task Publish(BusinessNotification notification, NotificationRecipient? sender = null)
     {
         // Compatibility with installations before 007. No startup migration/backfill or invented events.
         if (!await repository.SupportsNotifications()) return;
@@ -20,14 +21,17 @@ public sealed class NotificationPublisher(INotificationRepository repository, Co
             : string.IsNullOrEmpty(notification.CustomerId) ? [] : [new NotificationRecipient("customer", notification.CustomerId)];
         foreach (var recipient in recipients)
         {
-            var item = new NotificationItem(Input.NewId(), eventType, entity, notification.EntityId,
-                title, body, NotificationTargets.For(recipient, entity, notification.EntityId), Input.Now(), null);
+            var live = notification.Type == NotificationEvent.TicketMessage && sender != null &&
+                presence?.For(sender, notification.EntityId) == ConversationActivity.InConversation &&
+                presence.For(recipient, notification.EntityId) == ConversationActivity.InConversation;
+            var item = new NotificationItem(Input.NewId(), live ? SupportPresencePolicy.LiveMessage : eventType, entity, notification.EntityId,
+                title, body, NotificationTargets.For(recipient, entity, notification.EntityId), live && clock != null ? clock.GetUtcNow().UtcDateTime.ToString("O") : Input.Now(), null);
             var key = eventType + ":" + notification.EventId;
             var notice = new StoredNotification(recipient, item, key);
             if (await repository.InsertNotification(notice))
             {
                 if (delivery != null) await delivery.Enqueue(notice);
-                updates?.Enqueue(RealtimeUpdate.Notifications(recipient, key));
+                updates?.Enqueue(RealtimeUpdate.Notifications(recipient, key, afterReceiptWindow: live));
             }
         }
     }
@@ -68,7 +72,7 @@ public sealed class NotificationPublisher(INotificationRepository repository, Co
         NotificationEvent.OrderCompleted => ("order.completed", "order", "تحویل سفارش ثبت شد", "تحویل سفارش شما در سامانه ثبت شده است."),
         NotificationEvent.TicketCreated => ("ticket.created", "ticket", "درخواست پشتیبانی جدید", "یک گفت‌وگوی جدید در صندوق پشتیبانی ثبت شده است."),
         NotificationEvent.ConsultationRequested => ("consultation.created", "ticket", "درخواست مشاوره جدید", "یک درخواست مشاوره در صندوق پشتیبانی ثبت شده است."),
-        NotificationEvent.TicketMessage => ("ticket.message", "ticket", "پیام جدید پشتیبانی", "پیام تازه‌ای در گفت‌وگوی پشتیبانی دارید."),
+        NotificationEvent.TicketMessage => (SupportPresencePolicy.Message, "ticket", "پیام جدید پشتیبانی", "پیام تازه‌ای در گفت‌وگوی پشتیبانی دارید."),
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 }

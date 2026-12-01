@@ -31,7 +31,7 @@ internal sealed class NotificationWorker(IServiceScopeFactory scopes, Notificati
         var work = await store.Reserve();
         if (work == null)
             return false;
-        if (work.Claim == Guid.Empty)
+        if (work.Claim == Guid.Empty || !await store.CanSend(work))
             return true;
         var provider = scope.ServiceProvider.GetServices<INotificationTransport>().Single(t => t.Channel == work.Channel);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

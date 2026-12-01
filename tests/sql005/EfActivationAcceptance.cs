@@ -30,6 +30,26 @@ internal static partial class EfActivationAcceptance
         "Tickets", "Ticket_Messages", "Settings", "Events", "Schema_Migrations"
     ];
 
+    public static async Task<int> RunPresence()
+    {
+        if (!File.Exists("AGENTS.md")) throw new InvalidOperationException("Run from the repository root.");
+        Directory.CreateDirectory(Artifacts);
+        Console.WriteLine("Presence evidence: " + Artifacts);
+        var checks = new AcceptanceChecks();
+        await using var database = new IsolatedDatabase();
+        var fixtures = new OrderWorkflowFixtures(database);
+        await database.Create();
+        try
+        {
+            checks.Check((await Command(database, "--migrate")).ExitCode == 0, "disposable presence schema initialized");
+            await fixtures.SeedIdentities();
+            await SmartNotificationAcceptance.Run(database, fixtures, checks);
+        }
+        finally { fixtures.CleanupPrivateStorage(); }
+        Console.WriteLine($"{checks.Passed.Count} isolated smart notification checks passed.");
+        return 0;
+    }
+
     public static async Task<int> Run(bool express2025 = false)
     {
         if (!File.Exists("AGENTS.md")) throw new InvalidOperationException("Run from the repository root.");
@@ -341,8 +361,9 @@ internal static partial class EfActivationAcceptance
         return (process.ExitCode, captured);
     }
 
-    private static async Task Browser(IsolatedDatabase database, AcceptanceHost host, AcceptanceChecks checks)
+    internal static async Task Browser(IsolatedDatabase database, AcceptanceHost host, AcceptanceChecks checks, string? presenceOrder = null)
     {
+        var presence = presenceOrder != null;
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start(); var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
         var origin = "http://127.0.0.1:" + port;
@@ -351,11 +372,17 @@ internal static partial class EfActivationAcceptance
         var start = new ProcessStartInfo("node") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add("tests/sql005/ef-activation-browser.mjs"); start.ArgumentList.Add(host.Origin); start.ArgumentList.Add(origin);
         start.ArgumentList.Add(Artifacts);
+        if (presence)
+        {
+            start.ArgumentList.Add("presence");
+            start.Environment["CHAP_PRESENCE_ORDER"] = presenceOrder;
+            start.Environment["CHAP_PRESENCE_FIXTURE"] = host.PresenceProbeKey ?? throw new InvalidOperationException("Mock provider required");
+        }
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start SQL-backed activation browser.");
         var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(4)); }
         catch { if (!process.HasExited) process.Kill(entireProcessTree: true); throw; }
-        await File.WriteAllTextAsync(Path.Combine(Artifacts, "sql-browser.log"), await output + await error);
-        checks.Check(process.ExitCode == 0, "real SQL -> EF/API -> Next registration, order, revisions, initial ticket attachments, catalog and magazine succeed");
+        await File.WriteAllTextAsync(Path.Combine(Artifacts, presence ? "presence-browser.log" : "sql-browser.log"), await output + await error);
+        checks.Check(process.ExitCode == 0, presence ? "real Chrome devices, SignalR, SQL receipts and mock outbox pass the smart presence matrix" : "real SQL -> EF/API -> Next registration, order, revisions, initial ticket attachments, catalog and magazine succeed");
     }
 }

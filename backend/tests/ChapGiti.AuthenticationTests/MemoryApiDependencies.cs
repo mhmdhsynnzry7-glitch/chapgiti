@@ -184,6 +184,12 @@ public class MemoryRepositoryProxy : DispatchProxy
             case "OrderConversations": return Task.FromResult(Data.Tickets.Values.Where(t=>t.Str("order_id")==S(0)).ToList());
             case "ActiveOrderTicket": return Task.FromResult(Data.Tickets.Values.FirstOrDefault(t => t.Str("customer_id") == S(0) && t.Str("order_id") == S(1) && t.Str("status") != "closed")?.Str("id"));
             case "UnreadSupport":return Task.FromResult(Data.MessagesById.Values.LongCount(m => m.Str("actor")==S(1) && m.GetValueOrDefault("read_at")==null && (a[0]==null || Data.Tickets[m.Str("ticket_id")].Str("customer_id")==S(0))));
+            case "MarkVisibleMessagesRead":
+                var visible = ((string[])a[2]!).ToHashSet(StringComparer.Ordinal);
+                var matched = Data.MessagesById.Values.Where(m => m.Str("ticket_id") == S(0) && m.Str("actor") == S(1) &&
+                    m.GetValueOrDefault("read_at") == null && visible.Contains(m.Str("id"))).ToArray();
+                foreach (var m in matched) m["read_at"] = ChapGiti.Domain.Common.Input.Now();
+                return Task.FromResult(matched.Length);
             case "MarkMessagesRead":
                 var changed = 0;
                 if (Data.MessagesById.TryGetValue(S(2), out var lastRead) && lastRead.Str("ticket_id")==S(0) && lastRead.Str("actor")==S(1))

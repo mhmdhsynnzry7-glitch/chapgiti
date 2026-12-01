@@ -15,6 +15,7 @@ public static class ApiRegistration
         services.AddSignalR(options => { options.EnableDetailedErrors = false; options.MaximumReceiveMessageSize = 8192; });
         services.AddSingleton<RealtimeAccess>();
         services.AddSingleton<RealtimeConnections>();
+        services.AddSingleton<ChapGiti.Application.Notifications.IConversationPresence>(sp => sp.GetRequiredService<RealtimeConnections>());
         services.AddSingleton<IRealtimeDispatcher, SignalRDispatcher>();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, RealtimeSessionHandler>("ChapRealtime", _ => { });
         services.AddAuthorization(options => options.AddPolicy("ChapRealtime", policy =>

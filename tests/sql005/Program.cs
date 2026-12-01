@@ -12,6 +12,7 @@ if(args is ["--authorize-disposable-release-smoke",var extracted]) return await 
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-scaffold")return await ScaffoldEfSchema.Run();
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-contract")return await ScaffoldEfSchema.Run(metadataOnly:true);
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-modernization")return await EfModernizationAcceptance.Run();
+if (args is ["--authorize-disposable-smart-presence"]) return await EfActivationAcceptance.RunPresence();
 if (args is ["--authorize-disposable-pre004-upgrade"]) return await EfActivationAcceptance.RunPre004Upgrade();
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-activation")return await EfActivationAcceptance.Run();
 if(args.Length==1&&args[0]=="--authorize-disposable-express2025-activation")return await EfActivationAcceptance.Run(express2025:true);

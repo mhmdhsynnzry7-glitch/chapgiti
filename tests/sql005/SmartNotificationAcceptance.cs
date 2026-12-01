@@ -175,6 +175,30 @@ internal static class SmartNotificationAcceptance
         await database.Write("UPDATE q SET DueAt=SYSUTCDATETIME() FROM dbo.Notification_Outbox q WHERE "+threadFilter,ticket);
         await Drain();
         checks.Check(await Count(threadFilter+" AND q.ErrorCode='COALESCED'",ticket)==1 && await Count(threadFilter+" AND q.ErrorCode IN ('CONVERSATION_READ','ALREADY_READ')",ticket)==1 && await Count(threadFilter+" AND q.Channel='sms'",ticket)==0, "active thread acknowledgement cancels deferred delivery and successive messages coalesce");
+        await Drain();
+        var raceId = Guid.NewGuid().ToString();
+        var raceKey = "ticket.message:" + raceId;
+        await checks.Request(customer,"POST","tickets/"+ticket+"/messages",new { message="Receipt between reservation and transport", idempotencyKey=raceId },201);
+        await Due(raceKey);
+        await using (var claimed = host.Services.CreateAsyncScope())
+        {
+            var store = claimed.ServiceProvider.GetRequiredService<NotificationDeliveryStore>();
+            var work = await store.Reserve();
+            checks.Check(work?.Support?.MessageId == raceId, "SQL worker claims the intended unread support message");
+            var beforeSend = channels.Push.Messages.Count;
+            await checks.Request(admin,"POST","admin/tickets/"+ticket+"/read",new { messageIds = new[]{raceId} });
+            checks.Check(!await store.CanSend(work!) && channels.Push.Messages.Count == beforeSend &&
+                await Count(filter + " AND q.ErrorCode='CONVERSATION_READ' AND q.Attempts=0", raceKey) == 1,
+                "exact read after SQL reservation prevents provider invocation and consumes no send attempt");
+        }
+        var independentOrder = await fixtures.LegacyOrder("review", null, modern: true);
+        await fixtures.HistoricalFile(independentOrder, "presence-quote.pdf", OrderWorkflowFixtures.Pdf("presence-quote"));
+        try { await EfActivationAcceptance.Browser(database, host, checks, presenceOrder: independentOrder); }
+        finally { host.AllowIsolatedFrontend(host.Origin); }
+        var quoteJobs = "q.NotificationId IN (SELECT id FROM dbo.Notifications WHERE entity_id=@p0 AND event_type='quote.issued')";
+        checks.Check(await Count(quoteJobs + " AND q.Channel='push'", independentOrder) == 2 &&
+            await Count(quoteJobs + " AND q.Channel='sms' AND q.Purpose='fallback'", independentOrder) == 1,
+            "presence in support preserves both device pushes and the order-specific SMS fallback for an independent quote");
         await checks.Request(customer,"POST","customer/logout");
         await checks.Request(customer,"POST","customer/login",new { phone=OrderWorkflowFixtures.OtherPhone,password=OrderWorkflowFixtures.Password });
         var switched=await checks.Request(customer,"GET","customer/notifications/devices");

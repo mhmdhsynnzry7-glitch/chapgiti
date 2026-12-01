@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChapGiti.Infrastructure.Messaging;
 
-internal sealed partial class NotificationDeliveryStore(SqlStore db, NotificationChannels channels, IDeviceApproval approval, TimeProvider clock)
+internal sealed partial class NotificationDeliveryStore(SqlStore db, NotificationChannels channels, IDeviceApproval approval, TimeProvider clock,
+    IConversationPresence? presence = null)
     : INotificationManagement, INotificationDeliveryQueue
 {
     private const string SettingsKey = "notification_channels_v1";
@@ -105,18 +106,21 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         if (!policy.Allows(item.EntityKind))
             return;
         var support = item.EntityKind == "ticket";
+        if (support && presence?.For(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere &&
+            await presence.Confirm(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere)
+            return;
         var devices = channels.Push && policy.PushEnabled ? await Active(n.Recipient).Select(d => d.Id).ToListAsync() : [];
         var version = item.EntityKind == "order" ? await db.Context.Orders.Where(o => o.Id == item.EntityId).Select(o => (long?)o.Version).SingleAsync() : null;
         var now = Now;
         foreach (var device in devices)
         {
             if (support)
-                await db.Context.NotificationOutbox.Where(q => q.DeviceId == device && q.Channel == "push" && (q.State == "pending" || q.State == "retry") &&
+                await db.Context.NotificationOutbox.Where(q => q.DeviceId == device && q.Channel == "push" && q.CreatedAt >= now - SupportPresencePolicy.BurstWindow && (q.State == "pending" || q.State == "retry") &&
                     db.Context.Notifications.Any(previous => previous.Id == q.NotificationId && previous.EntityKind == "ticket" && previous.EntityId == item.EntityId))
                     .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "cancelled").SetProperty(q => q.ErrorCode, "COALESCED"));
-            await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now.AddSeconds(20) : now, now.AddHours(24), version);
+            await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now + SupportPresencePolicy.BurstWindow : now, now.AddHours(24), version);
         }
-        var sms = policy.SmsPurpose(item.EventType);
+        var sms = support ? null : policy.SmsPurpose(item.EventType);
         if (channels.Sms && sms != null && (n.Recipient.Kind == "customer" || policy.AdminPhone != null && policy.AdminPhone == channels.VerifiedPhone))
             await Queue(item.Id, null, null, "sms", sms, item.Id + "/sms", sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
     }

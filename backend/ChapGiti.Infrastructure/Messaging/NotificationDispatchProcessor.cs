@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChapGiti.Infrastructure.Messaging;
 
-internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string? Receipt, DeliveryEnvelope? Message);
+internal sealed record SupportTarget(NotificationRecipient Owner, string TicketId, string MessageId);
+internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string? Receipt, DeliveryEnvelope? Message, SupportTarget? Support = null);
 
 internal sealed partial class NotificationDeliveryStore
 {
@@ -56,16 +57,17 @@ internal sealed partial class NotificationDeliveryStore
             return await End("DEVICE_INACTIVE");
         string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
         string? address = device?.SubscriberId.ToString("D");
+        SupportTarget? support = null;
         if (notice != null)
         {
             var owner = new NotificationRecipient(notice.RecipientKind, notice.CustomerId ?? notice.AdminEmail!);
-            if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && policy.SmsPurpose(notice.EventType) != job.Purpose))
+            if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && (notice.EntityKind == "ticket" || policy.SmsPurpose(notice.EventType) != job.Purpose)))
                 return await End("POLICY_CHANGED");
             if (session != null && (owner.Kind == "admin" ? session.LegacyAdminEmail != owner.Id : session.CustomerId != owner.Id))
                 return await End("RECIPIENT_CHANGED");
             if (owner.Kind == "admin" && !await db.Context.AdminUsernames.AnyAsync(u => u.Username == "admin" && u.Email == owner.Id))
                 return await End("RECIPIENT_CHANGED");
-            if (notice.ReadAt != null && !(notice.EventType == "order.ready" && job.Channel == "sms"))
+            if (notice.EntityKind == "order" && notice.ReadAt != null && !(notice.EventType == "order.ready" && job.Channel == "sms"))
                 return await End("ALREADY_READ");
             if (notice.EntityKind == "order")
             {
@@ -78,11 +80,14 @@ internal sealed partial class NotificationDeliveryStore
             }
             else
             {
-                if (!await db.Context.Tickets.AnyAsync(t => t.Id == notice.EntityId && (owner.Kind == "admin" || t.CustomerId == owner.Id)))
-                    return await End("RECIPIENT_CHANGED");
-                var messageId = notice.DedupeKey.Split(':')[^1];
-                if (await db.Context.TicketMessages.AnyAsync(m => m.TicketId == notice.EntityId && m.Id == messageId && m.ReadAt != null))
-                    return await End("CONVERSATION_READ");
+                support = new(owner, notice.EntityId, notice.DedupeKey.Split(':')[^1]);
+                if (await SupportGate(support) is string reason)
+                {
+                    if (reason != "AWAITING_RECEIPT") return await End(reason);
+                    job.DueAt = now + SupportPresencePolicy.ReceiptWindow;
+                    await db.Context.SaveChangesAsync();
+                    return new(job.Id, Guid.Empty, job.Channel, null, null);
+                }
             }
             if (job.Channel == "sms")
             {
@@ -129,8 +134,40 @@ internal sealed partial class NotificationDeliveryStore
         job.StartedAt = now;
         job.DueAt = now.AddMinutes(2);
         await db.Context.SaveChangesAsync();
-        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString())));
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString())), support);
     });
+
+    private async Task<string?> SupportGate(SupportTarget target)
+    {
+        if (!await db.Context.Tickets.AsNoTracking().AnyAsync(t => t.Id == target.TicketId &&
+            (target.Owner.Kind == "admin" || t.CustomerId == target.Owner.Id))) return "RECIPIENT_CHANGED";
+        var activity = presence == null ? ConversationActivity.Offline : await presence.Confirm(target.Owner, target.TicketId);
+        if (await db.Context.TicketMessages.AsNoTracking().AnyAsync(m => m.Id == target.MessageId &&
+            m.TicketId == target.TicketId && m.Actor == (target.Owner.Kind == "admin" ? "customer" : "admin") && m.ReadAt != null))
+            return "CONVERSATION_READ";
+        return activity switch
+        {
+            ConversationActivity.Elsewhere => "RECIPIENT_ACTIVE",
+            ConversationActivity.InConversation => "AWAITING_RECEIPT",
+            _ => null
+        };
+    }
+
+    // A receipt, navigation or another device can win the race after the short SQL reservation.
+    internal async Task<bool> CanSend(DispatchWork work)
+    {
+        if (work.Support == null || await SupportGate(work.Support) is not string reason) return true;
+        await db.Transaction(async () =>
+        {
+            var pending = reason == "AWAITING_RECEIPT";
+            return await db.Context.NotificationOutbox.Where(q => q.Id == work.Id && q.ClaimId == work.Claim && q.State == "sending")
+                .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, pending ? "pending" : "cancelled")
+                    .SetProperty(q => q.ErrorCode, reason).SetProperty(q => q.ClaimId, (Guid?)null)
+                    .SetProperty(q => q.Attempts, q => q.Attempts - 1).SetProperty(q => q.StartedAt, (DateTime?)null)
+                    .SetProperty(q => q.DueAt, Now + SupportPresencePolicy.ReceiptWindow));
+        });
+        return false;
+    }
 
     private string? VerifiedAdmin(DeliveryPolicy p) => p.AdminPhone == channels.VerifiedPhone ? p.AdminPhone : null;
 

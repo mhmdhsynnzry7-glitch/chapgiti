@@ -72,7 +72,7 @@ internal sealed class TestApiHost : IAsyncDisposable
         builder.Services.AddSingleton(memory.Repository<IAdminOrderRepository>());
         builder.Services.AddSingleton(memory.Repository<IAdminContentRepository>());
         builder.Services.AddSingleton(memory.Repository<ITicketRepository>());
-        builder.Services.AddSingleton<INotificationRepository>(new MemoryNotificationRepository(memory));
+        builder.Services.AddSingleton<INotificationRepository>(new MemoryNotificationRepository(memory, f.Clock));
         builder.Services.AddSingleton<ICustomerActivityRepository>(new MemoryActivityRepository(memory,f.Store));
         var app=builder.Build();app.MapChapGitiApi();await app.StartAsync();
         var origin=app.Urls.Single();builder.Configuration["Site:Url"]=origin;

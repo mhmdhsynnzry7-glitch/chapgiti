@@ -8,8 +8,8 @@
 
 | Hub | مسیر مشتری | مسیر مدیر | عملیات |
 |---|---|---|---|
-| `NotificationsHub` | `/api/realtime/customer/notifications` | `/api/realtime/admin/notifications` | دریافت `Changed`؛ بدون فرمان بیزینسی |
-| `SupportHub` | `/api/realtime/customer/support` | `/api/realtime/admin/support` | `JoinTicket(ticketId)`، `LeaveTicket()` و دریافت `Changed` |
+| `NotificationsHub` | `/api/realtime/customer/notifications` | `/api/realtime/admin/notifications` | `Heartbeat(visible, focused)` و دریافت `Changed` |
+| `SupportHub` | `/api/realtime/customer/support` | `/api/realtime/admin/support` | `JoinTicket(ticketId)`، `LeaveTicket()`، `Heartbeat(visible, focused)` و دریافت `Changed` |
 
 مسیرهای استاندارد negotiate و transport را خود SignalR مدیریت می‌کند. تمام ارسال پیام، تغییر وضعیت، ایجاد درخواست و تصمیم پیشنهاد از همان REST Controllerهای قبلی انجام می‌شوند. تغییر قابل‌تحویل فقط `{kind,eventId}` است؛ eventId هش شناسهٔ رویداد است. متن پیام، مبلغ، نام، شماره، ایمیل، PDF، کلید، OTP و token نشست داخل hint نیستند.
 
@@ -41,6 +41,8 @@ principal و گروه نقش با شناسهٔ داخلیِ server-side ساخت
 - reconnect خودکار و retry اولیهٔ محدود ۲/۵/۱۰/۳۰ ثانیه وجود دارد. تمدید نشست از همان helper نقش قبلی استفاده می‌کند. پس از reconnect، تیکت دوباره join و دادهٔ معتبر دوباره دریافت می‌شود.
 - hintهای تکراری با eventId در یک حافظهٔ محدود و burstها با تأخیر کوتاه coalesce می‌شوند. polling سریالی از هم‌پوشانی و حلقهٔ فشرده جلوگیری می‌کند. در اتصال فعال، safety reconciliation هر ۱۲۰ ثانیه و در قطع اتصال هر ۲۰ ثانیه است. focus/online فوراً تلاش می‌کنند؛ تب مخفی connection و polling را متوقف می‌کند. تغییر هویت/unmount اتصال و دادهٔ خصوصی قبلی را نگه نمی‌دارد.
 - وضعیت ساده و فارسی گفت‌وگو و امکان ارسال HTTP در قطع اتصال حفظ شده است. جزئیات فنی در data attribute تشخیصی و لاگ امن سرور قرار دارند؛ toast یا اعلان فنی انبوه ساخته نشده است.
+
+در گفت‌وگوی فعال، نشانهٔ مرکز اعلان می‌تواند فیلد عددی `reconcileAfterMs` هم داشته باشد. کلاینت پس از فرصت رسید خواندن، وضعیت را دوباره از API می‌گیرد. نشانهٔ عادی سفارش و تیکت همچنان فقط نوع و شناسهٔ مات رویداد را دارد. مشخصات حضور، رسید پیام و تصمیم صف در [راهنمای اعلان‌ها](SMART-NOTIFICATIONS-FA.md) آمده است.
 
 ## Next.js، IIS و CDN
 

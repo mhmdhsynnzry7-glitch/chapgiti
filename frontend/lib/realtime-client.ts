@@ -13,7 +13,7 @@ export function connectRealtime(scope: "customer" | "admin", kind: "notification
         .configureLogging(signalR.LogLevel.None).build();
     },
     ready: () => ensureSession(scope === "admin" ? "administrator" : "customer"),
-    visible: () => document.visibilityState === "visible",
+    visible: () => document.visibilityState === "visible", focused: () => document.hasFocus(),
     schedule: (callback, delay) => window.setTimeout(callback, delay), cancel: timer => window.clearTimeout(timer as number),
     listen: (event, callback) => {
       const target = event === "visibilitychange" ? document : window;

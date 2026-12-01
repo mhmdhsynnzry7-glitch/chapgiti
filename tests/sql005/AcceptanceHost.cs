@@ -15,10 +15,12 @@ namespace ChapGiti.SqlAcceptanceTests;
 
 internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
 {
+    internal string? PresenceProbeKey { get; private set; }
     public string Origin => app.Urls.Single();
     public void AllowIsolatedFrontend(string origin) {
         if(!new Uri(origin).IsLoopback)throw new InvalidOperationException("Only a loopback test frontend is permitted.");
         app.Configuration["Site:Url"]=origin;
+        if (PresenceProbeKey != null) app.Configuration["Site:TrustProxy"] = origin != Origin ? "true" : "false";
     }
     public IServiceProvider Services=>app.Services;
     public HttpClient Client(CookieContainer? cookies=null) {
@@ -51,8 +53,14 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         var app=builder.Build();
         // Check the very same scoped SqlStore connection used by services before each API operation.
         app.Use(async (context,next)=>{await database.Guard(context.RequestServices.GetRequiredService<SqlStore>());await next(context);});
+        var host = new AcceptanceHost(app);
+        if (delivery != null)
+        {
+            host.PresenceProbeKey = Guid.NewGuid().ToString("N");
+            PresenceBrowserProbe.Map(app, database, delivery, host.PresenceProbeKey);
+        }
         app.MapChapGitiApi();await app.StartAsync();builder.Configuration["Site:Url"]=app.Urls.Single();
-        return new(app);
+        return host;
     }
     public async ValueTask DisposeAsync(){await app.StopAsync();await app.DisposeAsync();}
     private sealed class NoSms : ISmsNotifier {

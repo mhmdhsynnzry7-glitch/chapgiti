@@ -13,6 +13,7 @@ public interface ITicketRepository
     Task<List<Dictionary<string, object?>>> OrderConversations(string orderId);
     Task<string?> ActiveOrderTicket(string customer, string order, bool locked = true);
     Task<long> UnreadSupport(string? customerId, string incomingActor);
+    Task<int> MarkVisibleMessagesRead(string ticket, string actor, string[] ids);
     Task<int> MarkMessagesRead(string ticket, string actor, string throughId);
     Task<bool> SupportsAttachments();
     Task<List<TicketFile>> TicketFiles(string ticketId, string? messageId = null, string? fileId = null);

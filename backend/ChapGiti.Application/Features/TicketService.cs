@@ -66,7 +66,7 @@ public sealed class TicketService(
                 await StoreFiles(id, prepared, written);
                 await repository.UpdateAfterReply(TicketWorkflow.AfterReply(false), activity, existing);
                 updates.Enqueue(ChapGiti.Application.Realtime.RealtimeUpdate.Ticket(existing, id));
-                await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.TicketMessage, id, existing, customer.Str("id"), ToAdministrators: true));
+                await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.TicketMessage, id, existing, customer.Str("id"), ToAdministrators: true), new("customer", customer.Str("id")));
                 return true;
             }
             var now = Input.Now();
@@ -101,13 +101,27 @@ public sealed class TicketService(
     {
         var ticket = await FindTicket(id, admin);
         await RequireMessaging();
-        var through = Input.Id(body, "throughId");
+        var actor = admin ? "customer" : "admin";
+        string[]? ids = null;
+        if (body.ContainsKey("messageIds"))
+        {
+            if (body["messageIds"] is not JsonArray { Count: > 0 and <= 100 } values ||
+                values.Any(v => v is not JsonValue json || !json.TryGetValue<string>(out var value) || !Guid.TryParseExact(value, "D", out _)))
+                throw new UseCaseException(ErrorKind.Invalid, "شناسهٔ پیام‌های مشاهده‌شده معتبر نیست.");
+            ids = values.Select(v => Guid.Parse(v!.GetValue<string>()).ToString("D")).Distinct().ToArray();
+        }
+        var through = ids == null ? Input.Id(body, "throughId") : ids[^1];
         await unitOfWork.Transaction(async () =>
         {
-            if (await repository.MarkMessagesRead(id,admin ? "customer" : "admin",through) == 0) return false;
+            var changed = ids == null ? await repository.MarkMessagesRead(id, actor, through) : await repository.MarkVisibleMessagesRead(id, actor, ids);
+            if (changed == 0) return false;
             var identities = admin ? await recipients.AdministratorRecipients() : [ticket.Str("customer_id")];
             foreach (var identity in identities)
-                updates.Enqueue(ChapGiti.Application.Realtime.RealtimeUpdate.Notifications(new(admin ? "admin" : "customer",identity),"support-read:"+through));
+            {
+                var recipient = new ChapGiti.Application.Notifications.NotificationRecipient(admin ? "admin" : "customer", identity);
+                if (await recipients.SupportsNotifications()) await recipients.AcknowledgeConversation(recipient, id);
+                updates.Enqueue(ChapGiti.Application.Realtime.RealtimeUpdate.Notifications(recipient, "support-read:" + Input.NewId()));
+            }
             return true;
         });
         return UseCaseResult.Json(new { ok = true });
@@ -191,7 +205,7 @@ public sealed class TicketService(
             updates.Enqueue(ChapGiti.Application.Realtime.RealtimeUpdate.Ticket(idValue, id));
             await repository.UpdateAfterReply(TicketWorkflow.AfterReply(admin, current.Str("status")), now, idValue);
             await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.TicketMessage, id, idValue,
-                current.Str("customer_id"), ToAdministrators: !admin));
+                current.Str("customer_id"), ToAdministrators: !admin), new(actor, admin ? user!.Str("id") : current.Str("customer_id")));
             return false;
         });
         return UseCaseResult.Json(new

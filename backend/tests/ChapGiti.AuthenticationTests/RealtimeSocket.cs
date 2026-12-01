@@ -46,7 +46,7 @@ internal sealed class RealtimeSocket : IAsyncDisposable
     }
     private async Task Send(object value) => await socket.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value) + '\u001e'),
         WebSocketMessageType.Text, true, lifetime.Token);
-    public async Task<JsonNode> Invoke(string method, params string[] arguments)
+    public async Task<JsonNode> Invoke(string method, params object[] arguments)
     {
         var id = Guid.NewGuid().ToString();
         var completion = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -4,10 +4,10 @@ using ChapGiti.Application.Notifications;
 namespace ChapGiti.Application.Realtime;
 
 // Wake-up hints only. Content, counts, ordering and permissions remain REST/SQL authoritative.
-public sealed record RealtimeUpdate(string Kind, string Key, NotificationRecipient? Recipient = null, string? TicketId = null)
+public sealed record RealtimeUpdate(string Kind, string Key, NotificationRecipient? Recipient = null, string? TicketId = null, bool AfterReceiptWindow = false)
 {
-    public static RealtimeUpdate Notifications(NotificationRecipient recipient, string key) =>
-        new("notifications", $"notifications:{recipient.Kind}:{recipient.Id}:{key}", recipient);
+    public static RealtimeUpdate Notifications(NotificationRecipient recipient, string key, bool afterReceiptWindow = false) =>
+        new("notifications", $"notifications:{recipient.Kind}:{recipient.Id}:{key}", recipient, AfterReceiptWindow: afterReceiptWindow);
     public static RealtimeUpdate Ticket(string id, string key)
     {
         var canonical = Guid.TryParseExact(id, "D", out var value) ? value.ToString("D") : id;

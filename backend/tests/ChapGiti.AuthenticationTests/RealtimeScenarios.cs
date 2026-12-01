@@ -97,6 +97,17 @@ internal static class RealtimeScenarios
         await using var outsider=await RealtimeSocket.Open(host,other,otherCookies,"customer","support");
         check((await thread.Invoke("JoinTicket",ticket))["error"]==null && (await agent.Invoke("JoinTicket",ticket))["error"]==null,"both authorized participants join");
         check((await outsider.Invoke("JoinTicket",ticket))["error"]!=null,"another customer cannot join");
+        var presence = host.App.Services.GetRequiredService<IConversationPresence>();
+        var recipient = new NotificationRecipient("customer", host.Fixture.Store.Accounts[AuthFixture.Phone].Id);
+        check((await outsider.Invoke("Heartbeat", true, true, ticket))["error"] != null, "heartbeat rejects caller-supplied conversation identity");
+        await outsider.Invoke("Heartbeat", true, true);
+        check(presence.For(new("customer", otherId), ticket) == ConversationActivity.Elsewhere, "denied ticket membership cannot become conversation presence through heartbeat");
+        check(presence.For(recipient, ticket) == ConversationActivity.Offline, "a connected socket without a current heartbeat is not evidence of activity");
+        check((await thread.Invoke("Heartbeat", true, true))["error"] == null && (await agent.Invoke("Heartbeat", true, true))["error"] == null,
+            "authorized heartbeats bind to each connection's independently verified conversation");
+        await secondDevice.Invoke("Heartbeat", true, false);
+        check(presence.For(recipient, ticket) == ConversationActivity.InConversation && presence.For(recipient, Guid.NewGuid().ToString()) == ConversationActivity.Elsewhere,
+            "focused device wins over a second blurred device only for the matching conversation");
         var reply=new{message="پاسخ پشتیبانی",idempotencyKey=Guid.NewGuid().ToString()};
         await Request(admin,"POST","admin/tickets/"+ticket+"/messages",reply,201);
         await Request(admin,"POST","admin/tickets/"+ticket+"/messages",reply);
@@ -104,6 +115,28 @@ internal static class RealtimeScenarios
         await Request(customer,"POST","tickets/"+ticket+"/messages",new{message="تأیید است",idempotencyKey=Guid.NewGuid().ToString()},201);
         await RealtimeSocket.Eventually(()=>thread.Events.Count==2&&agent.Events.Count==2);
         check(outsider.Events.IsEmpty,"ticket messages are isolated and retries do not emit duplicates");
+        var liveRow = host.Data.NotificationRows.Values.Single(row => row.Notice.DedupeKey == "ticket.message:" + reply.idempotencyKey);
+        check(liveRow.Notice.Item.EventType == SupportPresencePolicy.LiveMessage, "same-conversation publish retains only a provisional durable delivery anchor");
+        async Task<bool> InInbox() => (await Request(customer, "GET", "customer/notifications?pageSize=50"))["items"]!.AsArray()
+            .Any(n => n!["id"]!.ToString() == liveRow.Notice.Item.Id && n["eventType"]!.ToString() == "ticket.message");
+        check(!await InInbox(), "no duplicate inbox notification while live delivery awaits its receipt");
+        host.Fixture.Clock.Advance(7);
+        check(await InInbox(), "unobserved live message becomes an ordinary persistent inbox entry after the receipt window");
+        await Request(other,"POST","tickets/"+ticket+"/read",new { messageIds=new[]{reply.idempotencyKey} },404);
+        await Request(customer,"POST","tickets/"+ticket+"/read",new { messageIds=new[]{"invalid"} },400);
+        var otherIncoming = Guid.NewGuid().ToString();
+        await Request(admin,"POST","admin/tickets/"+ticket+"/messages",new { message="Another incoming message", idempotencyKey=otherIncoming },201);
+        await Request(customer,"POST","tickets/"+ticket+"/read",new { messageIds=new[]{reply.idempotencyKey,reply.idempotencyKey} });
+        check(host.Data.MessagesById[otherIncoming].GetValueOrDefault("read_at") == null,
+            "acknowledging one rendered message does not mark its unseen neighbor");
+        check(!await InInbox() && host.Data.NotificationRows[liveRow.Notice.Item.Id].Notice.Item.EventType == SupportPresencePolicy.LiveRead,
+            "exact authenticated receipt settles the live message across all devices without duplicate inbox history");
+        await thread.Invoke("Heartbeat", true, false);
+        check(presence.For(recipient, ticket) == ConversationActivity.Inactive, "blurred connections on all devices are inactive");
+        await own.Invoke("Heartbeat", true, true);
+        check(presence.For(recipient, ticket) == ConversationActivity.Elsewhere, "active elsewhere never marks content as read");
+        host.Fixture.Clock.Advance(36);
+        check(presence.For(recipient, ticket) == ConversationActivity.Offline, "frozen or disconnected devices expire without another signal");
         await Request(customer,"POST","customer/logout",new{});
         var before=own.Events.Count;
         await host.App.Services.GetRequiredService<IRealtimeDispatcher>().Dispatch(RealtimeUpdate.Notifications(new("customer",host.Fixture.Store.Accounts[AuthFixture.Phone].Id),"logout-probe"));

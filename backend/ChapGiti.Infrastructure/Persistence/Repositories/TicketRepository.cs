@@ -63,6 +63,10 @@ internal sealed class TicketRepository(SqlStore db) : ITicketRepository
             """,incomingActor,customerId))!.Num("n");
     }
 
+    public Task<int> MarkVisibleMessagesRead(string ticket, string actor, string[] ids) =>
+        db.Context.TicketMessages.Where(m => m.TicketId == ticket && m.Actor == actor && m.ReadAt == null && ids.Contains(m.Id))
+            .ExecuteUpdateAsync(set => set.SetProperty(m => m.ReadAt, m => DateTime.UtcNow));
+
     public async Task<int> MarkMessagesRead(string ticket, string actor, string throughId) =>
         await db.Execute("""
             UPDATE m SET read_at=SYSUTCDATETIME()
