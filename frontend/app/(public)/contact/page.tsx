@@ -3,11 +3,13 @@ import { Phone,Mail,MapPin,Clock,ArrowUpLeft,Send,MessageCircle } from "lucide-r
 function Instagram({size=21}:{size?:number}){return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><rect x={3} y={3} width={18} height={18} rx={5}/><circle cx={12} cy={12} r={4}/><circle cx={17.5} cy={6.5} r={1} fill="currentColor" stroke="none"/></svg>;}
 import { siteSettings } from "@/lib/server";
 import { seo } from "@/lib/seo";
+import PublicBreadcrumbs from "@/components/public-breadcrumbs";
 export async function generateMetadata(){return seo("ارتباط با چاپ گیتی","راه‌های ارتباط با چاپخانه و ساعات پاسخ‌گویی.","/contact");}
 export default async function Page(){
   const settings=await siteSettings();
   const channels=[{key:"instagram" as const,label:"اینستاگرام",Icon:Instagram},{key:"telegram" as const,label:"تلگرام",Icon:Send},{key:"bale" as const,label:"بله",Icon:MessageCircle}].filter(c=>settings[c.key]);
   return <div className="container page-body contact-page">
+    <PublicBreadcrumbs items={[{ name: "ارتباط با چاپ گیتی", path: "/contact" }]} />
     <header className="contact-intro"><span className="eyebrow">چاپ گیتی</span><h1>ارتباط با چاپ گیتی</h1><p>برای راهنمایی دربارهٔ چاپ و نشر یا پیگیری درخواستتان، از راه‌های ارتباطی زیر با ما در تماس باشید.</p></header>
     <section className="contact-card-grid" aria-label="اطلاعات ارتباط با چاپخانه">
       {settings.phone&&<article className="contact-card"><span className="contact-card-icon"><Phone aria-hidden="true"/></span><h2>تلفن چاپخانه</h2><p>برای ارتباط مستقیم با چاپخانه</p><a className="contact-value" href={"tel:"+settings.phone}><PrintingIdentifier value={settings.phone}/><ArrowUpLeft size={18} aria-hidden="true"/></a></article>}

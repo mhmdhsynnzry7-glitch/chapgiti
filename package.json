@@ -29,6 +29,7 @@
     "publish:backend": "node scripts/publish-backend.mjs",
     "test:auth": "dotnet run --project backend/tests/ChapGiti.AuthenticationTests",
     "test:ui": "node tests/modernization-ui.mjs",
+    "test:seo": "node --test tests/search-metadata.mjs",
     "test:session-client": "node tests/session-client.mjs",
     "test:customer-login-errors": "node tests/customer-login-errors.mjs",
     "test:customer-otp-errors": "node tests/customer-otp-errors.mjs",

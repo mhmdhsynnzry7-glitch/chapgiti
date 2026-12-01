@@ -12,6 +12,7 @@ async function renderedImage(locator, source, ratio) {
     const url = new URL(image.currentSrc);
     const box = image.getBoundingClientRect();
     return {
+      url: url.href,
       source: url.pathname === "/_next/image" ? url.searchParams.get("url") : url.pathname,
       ratio: box.width / box.height,
       fit: getComputedStyle(image).objectFit,
@@ -21,6 +22,7 @@ async function renderedImage(locator, source, ratio) {
   assert.equal(result.source, source);
   assert.equal(result.fit, "contain");
   assert.ok(result.visible && Math.abs(result.ratio - ratio) < 0.02);
+  return result.url;
 }
 
 export async function officialBrandChecks({ browser, page: member, base, check }) {
@@ -86,15 +88,26 @@ export async function officialBrandChecks({ browser, page: member, base, check }
       check(true, agent + " can anonymously fetch every official asset byte-for-byte under the production indexing policy");
     }
 
+    const originalBytes = (await readFile("frontend/public" + logo)).length;
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: width > 800 ? 1000 : 844 });
       await page.emulateMedia({ colorScheme: width >= 768 ? "light" : "dark" });
       for (const surface of ["header", "footer"]) {
         const brand = page.locator(surface + " .brand");
-        await renderedImage(brand.locator(".brand-logo"), logo, 4 / 3);
+        const source = await renderedImage(brand.locator(".brand-logo"), logo, 4 / 3);
         assert.match(await brand.getAttribute("aria-label"), /صفحه اصلی/);
-        if (width === 1440 || width === 390)
+        if (width === 1440 || width === 390) {
+          const url = new URL(source);
+          assert.equal(url.origin, base);
+          assert.equal(url.pathname, "/_next/image");
+          const response = await guest.request.get(source, { headers: { Accept: "image/webp" } });
+          assert.equal(response.status(), 200);
+          assert.match(response.headers()["content-type"], /^image\/webp/);
+          const bytes = (await response.body()).length;
+          check(bytes > 0 && bytes < originalBytes,
+            surface + " at " + width + "px receives an optimized logo (" + bytes + " bytes)");
           await brand.screenshot({ path: path.join(evidence, "brand-" + surface + "-" + width + ".png") });
+        }
       }
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         "header and footer render the complete logo at its native ratio without overflow at " + width + "px");

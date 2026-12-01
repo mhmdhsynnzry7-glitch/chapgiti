@@ -116,6 +116,6 @@ export async function adminV2Checks({ page, browser, base, apiOrigin, check, con
   },null,2));
   await page.goto(base+"/admin/services/new");
   await page.locator("summary").filter({hasText:"نمایش در نتایج جست‌وجو"}).click();
-  await page.getByRole("button",{name:"ویرایش عنوان نتیجه"}).click();
-  check(await page.locator("[name=title]").evaluate(node=>node === document.activeElement), "SEO editor focuses the real field used by the service metadata");
+  await page.getByRole("button",{name:"ویرایش عنوان اصلی"}).click();
+  check(await page.locator("[name=title]").evaluate(node=>node === document.activeElement), "SEO editor can focus the primary title used when the override is empty");
 }

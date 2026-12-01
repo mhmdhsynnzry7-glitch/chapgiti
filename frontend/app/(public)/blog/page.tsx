@@ -2,6 +2,7 @@ import Link from "next/link";
 import ArticleCard from "@/components/magazine-card";
 import { magazinePage } from "@/lib/magazine-server";
 import { seo } from "@/lib/seo";
+import PublicBreadcrumbs from "@/components/public-breadcrumbs";
 export const dynamic = "force-dynamic";
 export const generateMetadata = () => seo(
   "مجله چاپ گیتی",
@@ -41,6 +42,7 @@ export default async function Page({
     pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   return (
     <section className="container magazine-shell">
+      <PublicBreadcrumbs items={[{ name: "مجله چاپ گیتی", path: "/blog" }]} />
       <header className="magazine-heading">
         <span className="eyebrow">دانش چاپ، برای داستان شما</span>
         <h1>مجله چاپ گیتی</h1>

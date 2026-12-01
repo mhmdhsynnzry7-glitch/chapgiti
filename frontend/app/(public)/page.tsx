@@ -12,26 +12,15 @@ import ServiceCard from "@/components/service-card";
 import BannerShowcase from "@/components/banner-showcase";
 import { publicBanners } from "@/lib/banners";
 import { SectionTitle } from "@/components/ui";
-import { faqs } from "@/lib/content";
+import { faqs, initialSettings } from "@/lib/content";
+import { seo } from "@/lib/seo";
+import StructuredData from "@/components/structured-data";
 import { officialLogo } from "@/lib/brand";
-import { siteSettings, publicServices, origin, indexed } from "@/lib/server";
+import { siteSettings, publicServices, origin } from "@/lib/server";
 export const dynamic = "force-dynamic";
 export async function generateMetadata() {
   const s = await siteSettings();
-  return {
-    title: { absolute: s.seoTitle },
-    description: s.seoDescription,
-    alternates: { canonical: origin() },
-    robots: { index: indexed(), follow: indexed() },
-    openGraph: {
-      title: s.seoTitle,
-      description: s.seoDescription,
-      url: origin(),
-      locale: "fa_IR",
-      type: "website",
-      images: [origin() + "/og.png"],
-    },
-  };
+  return seo(initialSettings.seoTitle, initialSettings.seoDescription, "/", s);
 }
 export default async function Home() {
   const [site, banners, services] = await Promise.all([siteSettings(), publicBanners(), publicServices()]);
@@ -63,12 +52,7 @@ export default async function Home() {
   };
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(schema).replace(/</g, "\\u003c"),
-        }}
-      />
+      <StructuredData data={schema} />
       <BannerShowcase banners={banners} />
       <section className="promise-strip">
         <div className="container promises">

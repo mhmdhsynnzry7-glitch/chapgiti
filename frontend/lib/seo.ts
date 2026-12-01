@@ -1,14 +1,17 @@
 import { origin, indexed } from "./server";
-export function seo(title: string, description: string, path: string) {
+import { searchText, type SearchOverrides } from "./search-text";
+
+export function seo(title: string, description: string, path: string, overrides?: SearchOverrides) {
+  const text = searchText(title, description, overrides);
+  const url = new URL(path, origin()).href;
   return {
-    title,
-    description,
-    alternates: { canonical: origin() + path },
+    title: { absolute: text.title },
+    description: text.description,
+    alternates: { canonical: url },
     robots: { index: indexed(), follow: indexed() },
     openGraph: {
-      title,
-      description,
-      url: origin() + path,
+      ...text,
+      url,
       locale: "fa_IR",
       type: "website",
       images: [origin() + "/og.png"],

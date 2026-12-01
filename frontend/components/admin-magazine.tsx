@@ -492,7 +492,10 @@ function ArticleEditor({
           </section>
           <section className="panel">
             <h3>تنظیمات انتشار</h3>
-            <SearchResultEditor title={draft.title} description={draft.excerpt || draft.seoDescription} path={"/blog/" + draft.slug} titleInput="article-title" descriptionInput="article-excerpt"/>
+            <SearchResultEditor title={draft.title} description={draft.excerpt} path={"/blog/" + draft.slug}
+              titleInput="article-title" descriptionInput="article-excerpt" custom={{
+                title: draft.seoTitle, description: draft.seoDescription, update: (seoTitle, seoDescription) => change({ seoTitle, seoDescription }),
+              }} />
             <label className="field">
               نام عمومی نویسنده (اختیاری)
               <input

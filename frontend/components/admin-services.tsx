@@ -12,7 +12,7 @@ import { sessionFetch } from "@/lib/session-client";
 import SearchResultEditor from "./search-result-editor";
 import { useApiResource } from "@/hooks/use-api-resource";
 import { normalizeDigits } from "@/lib/pricing";
-import { BOOKLET_SERVICE_ID, servicePayload, type ServiceRecord } from "@/lib/services";
+import { servicePayload, type ServiceRecord } from "@/lib/services";
 
 type Props = { initialId?: string; notify: (message: string, error?: boolean) => void };
 const blank = (order: number): ServiceRecord => ({ id: "", slug: "", title: "", subtitle: "", description: "", fullDescription: "", image: "", icon: "book", color: "blue", features: [], sections: [], seoTitle: "", seoDescription: "", displayOrder: order, active: false, version: 1, aliases: [] });
@@ -129,10 +129,10 @@ function ServiceEditor({ initial, notify, onSaved }: { initial: ServiceRecord; n
           {draft.image && <button type="button" className="text-link" onClick={() => change({ image: "" })}>حذف تصویر و استفاده از تصویرسازی پیش‌فرض</button>}
           <p className="settings-note">PNG / JPG / WebP تا ۵ مگابایت؛ بدون تصویر، تصویرسازی فعلی سایت نمایش داده می‌شود.</p>
         </section>
-        <SearchResultEditor title={draft.title} description={draft.description} path={"/services/" + draft.slug}
-          titleInput="service-title" descriptionInput="service-description" custom={draft.id === BOOKLET_SERVICE_ID ? {
+        <SearchResultEditor title={draft.title} description={draft.description?.trim() || draft.subtitle} path={"/services/" + draft.slug}
+          titleInput="service-title" descriptionInput="service-description" custom={{
             title:draft.seoTitle, description:draft.seoDescription, update:(seoTitle,seoDescription) => change({seoTitle,seoDescription})
-          } : undefined}/>
+          }}/>
         <SectionEditor sections={draft.sections} change={sections=>change({sections})}/>
       </fieldset>
       {uploading && <p role="status">در حال بارگذاری تصویر…</p>}

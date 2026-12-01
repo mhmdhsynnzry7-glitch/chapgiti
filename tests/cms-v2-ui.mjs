@@ -95,7 +95,10 @@ export async function servicesCmsChecks({ page, base, check, control }) {
   await sectionEditor.getByLabel("متن بخش", { exact: true }).fill("متن آزمایشی بخش محتوای خدمت برای کنترل فرم مدیریت.");
   await sectionEditor.getByRole("button",{name:"ذخیره بخش"}).click();
   await page.getByRole("row").filter({hasText:"بخش آزمایشی"}).waitFor();
-  check(await page.locator('input[name=seoTitle]').count()===0,"service editor derives SEO from its main title");
+  await page.getByText("نمایش در نتایج جست‌وجو", {exact:true}).click();
+  check(await page.getByLabel("عنوان سئو",{exact:true}).inputValue()==="" &&
+    (await page.locator(".search-snippet strong").innerText()).includes("خدمت آزمایشی پنل"),
+    "new services offer custom SEO and preview the primary title while the override is empty");
   const creating=page.waitForResponse(r=>r.url().endsWith('/api/admin/services')&&r.request().method()==='POST');
   await page.getByRole("button", { name: "ذخیره خدمت", exact: true }).click();
   const created=await creating; assert.equal(created.status(),201);
@@ -124,7 +127,7 @@ export async function servicesCmsChecks({ page, base, check, control }) {
   check(new URL(page.url()).pathname.endsWith(id)&&await page.locator('input[name=title]').inputValue()==='تغییر ذخیره‌نشده',"service editor preserves unsaved changes when navigation is cancelled");
   page.once('dialog',d=>d.accept());await page.getByRole('link',{name:'انصراف',exact:true}).click();await page.waitForURL('**/admin/services');
   await page.goto(base+'/services/ui-service-review');await page.waitForURL('**/services/ui-service-renamed');
-  check((await page.title()).includes('خدمت آزمایشی پنل') && (await page.locator('meta[name=description]').getAttribute('content')).includes('توضیح کوتاه آزمایشی')&&(await page.locator('main').innerText()).includes('بخش آزمایشی'),"published service details/SEO use saved content and old slugs redirect canonically");
+  check((await page.title()) === legacy.seoTitle && (await page.locator('meta[name=description]').getAttribute('content')) === legacy.seoDescription && (await page.locator('h1').innerText()) === edited.title &&(await page.locator('main').innerText()).includes('بخش آزمایشی'),"published service details/SEO use saved content and old slugs redirect canonically");
   check(await page.locator('main a[href="/calculator"],main a[href="/order"]').count()===0,"service detail has consultation as its only primary action");
   for(const width of [360,390,768,1024,1440,1920]){await page.setViewportSize({width,height:900});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'published service fits RTL viewport '+width);}
   await page.setViewportSize({width:1440,height:1000});
