@@ -7,30 +7,13 @@ import { formatToman } from "@/lib/money";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import {
-  LayoutDashboard,
-  Images,
-  ShoppingBag,
-  Users,
-  FileText,
-  Settings,
-  History,
-  ExternalLink,
-  LogOut,
-  Menu,
-  X,
-  ArrowUpLeft,
-  Download,
-  Plus,
-  Printer,
-  Wallet,
-  Save,
-  Search,
-} from "lucide-react";
-import ManagementTable, { DateSort, PageSizeControl } from "./management-table";
+import { Download, Save, Search, RefreshCw } from "lucide-react";
+import AdminShell from "./admin-shell";
+import AdminOverview from "./admin-overview";
+import AdminOrderTable from "./admin-order-table";
+import { DateSort, PageSizeControl } from "./management-table";
 import AdminTickets from "./admin-tickets";
-import { NavigationBadge, NotificationBell } from "./notification-center";
-import { orderServiceLabel,orderServices } from "@/lib/order-requirements";
+import { orderServices } from "@/lib/order-requirements";
 import AdminServices from "./admin-services";
 import AdminMagazine from "./admin-magazine";
 import AdminPrintCatalog from "./admin-print-catalog";
@@ -38,31 +21,16 @@ import AdminBanners from "./admin-banners";
 import AdminUsers from "./admin-users";
 import AdministratorProfile from "./administrator-profile";
 import Administrators from "./administrators";
-import { sessionFetch } from "@/lib/session-client";
-import { ActionFilter, OrderAttention } from "./order-attention";
+import { ActionFilter } from "./order-attention";
 import AdminOrderDetail, { type AdminOrderDetailData } from "./admin-order-detail";
 import CustomerActivity from "./customer-activity";
 import CutTariffEditor from "./cut-tariff-editor";
 import { finishingServices } from "@/lib/book-options";
-import { Brand, Empty, Status } from "./ui";
+import { Empty, Status } from "./ui";
 import { api } from "@/lib/api-client";
 import { useApiResource as useData } from "@/hooks/use-api-resource";
-import type { OrderSummary, OverviewResult, OrderListResult, ContactMessage, SettingsResult, LogEntry } from "@/lib/api-contracts";
+import type { OverviewResult, OrderListResult, ContactMessage, SettingsResult, LogEntry } from "@/lib/api-contracts";
 import { money, date, adminStatuses as statuses } from "@/lib/pricing";
-const navigation = [
-  { id: "overview", title: "نمای کلی", icon: LayoutDashboard },
-  { id: "orders", title: "سفارش‌ها", icon: ShoppingBag },
-  { id: "customers", title: "مشتریان", icon: Users },
-  { id: "profile", title: "پروفایل مدیر", icon: Settings },
-  { id: "banners", title: "بنرهای تبلیغات", icon: Images },
-  { id: "tickets", title: "پشتیبانی", icon: FileText },
-  { id: "services", title: "مدیریت خدمات", icon: FileText },
-  { id: "articles", title: "مجله", icon: FileText },
-  { id: "print-settings", title: "تنظیمات چاپ", icon: Printer },
-  { id: "settings", title: "تنظیمات و تعرفه‌ها", icon: Settings },
-  { id: "activity", title: "تاریخچه فعالیت کاربران", icon: History },
-  { id: "audit", title: "تاریخچه مدیریت", icon: History },
-];
 function Loading() {
   return (
     <div className="loading" role="status">
@@ -99,9 +67,6 @@ export default function AdminApp({
   initialOverview?: OverviewResult;
   initialOrder?: AdminOrderDetailData;
 }) {
-  const router = useRouter();
-  const [mobile, setMobile] = useState(false);
-  const [collapsed,setCollapsed]=useState(false);
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(
     null,
   );
@@ -111,76 +76,11 @@ export default function AdminApp({
     return () => clearTimeout(t);
   }, [toast]);
   const notify: Notify = (text, error = false) => setToast({ text, error });
-  const listFilters = useSearchParams().toString();
-  const title = navigation.find((n) => n.id === section)?.title || "نمای کلی";
+  const detail = initialOrderId ? (initialOrder?.order.title || ({orders:"جزئیات سفارش",tickets:"گفتگو",services:"ویرایش خدمت",articles:"ویرایش مقاله","print-settings":"گزینهٔ چاپ"} as Record<string,string>)[section]) : undefined;
   return (
-    <div className={"admin-shell"+(collapsed?" sidebar-collapsed":"")}>
-      <aside className={"admin-sidebar " + (mobile ? "open" : "")}>
-        <Brand light />
-        <button className="sidebar-collapse icon-button" type="button" onClick={()=>setCollapsed(value=>!value)} aria-label={collapsed?"گسترش نوار کناری":"جمع‌کردن نوار کناری"} aria-expanded={!collapsed}><Menu size={19}/></button>
-        <button
-          className="admin-mobile-toggle icon-button"
-          style={{ color: "white", position: "absolute", left: 5, top: 5 }}
-          onClick={() => setMobile(false)}
-          aria-label="بستن منو"
-        >
-          <X size={16} />
-        </button>
-        <span className="sidebar-label">مدیریت چاپخانه</span>
-        <nav className="admin-nav">
-          {navigation.map((n) => (
-            <Link prefetch={false}
-              href={"/admin/" + (n.id === "overview" ? "" : n.id) + (n.id === "orders" && section === "orders" && listFilters ? "?" + listFilters : "")}
-              key={n.id}
-              className={section === n.id ? "active" : ""}
-              aria-current={section === n.id ? "page" : undefined}
-              title={collapsed?n.title:undefined}
-              onClick={()=>setMobile(false)}
-            >
-              <n.icon />
-              <span className="admin-nav-title">{n.title}</span>
-              {n.id==="tickets"&&<NavigationBadge kind="support" label="پیام پشتیبانی خوانده‌نشده"/>}
-              {n.id==="orders"&&<NavigationBadge kind="orders" label="سفارش دیده‌نشده"/>}
-            </Link>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <a href="/" target="_blank">
-            <ExternalLink size={15} />
-            مشاهده وب‌سایت
-          </a>
-          <button type="button" className="text-link" onClick={async () => { const r = await sessionFetch("/api/auth/logout", { method: "POST" }); if (r.ok) { router.replace("/admin/login"); router.refresh(); } }}>
-            <LogOut size={15} />
-            خروج از حساب
-          </button>
-        </div>
-      </aside>
-      <div className="admin-main">
-        <header className="admin-topbar">
-          <button
-            className="admin-mobile-toggle icon-button"
-            onClick={() => setMobile(!mobile)}
-            aria-label="منوی مدیریت"
-            aria-expanded={mobile}
-          >
-            <Menu />
-          </button>
-          <div>
-            <h1>{title}</h1>
-            <small>پنل مدیریت چاپ گیتی</small>
-          </div>
-          <div className="admin-profile">
-            <NotificationBell />
-            <div>
-              <strong>{user.name}</strong>
-              <small>مدیر چاپخانه</small>
-            </div>
-            <span className="avatar">م</span>
-          </div>
-        </header>
-        <main className="admin-content" id="main">
+    <AdminShell section={section} detail={detail} name={user.name} onError={message => notify(message,true)}>
           {section === "overview" ? (
-            <Overview initialData={initialOverview} />
+            <AdminOverview initialData={initialOverview} />
           ) : section === "orders" ? (
             <Orders key={initialOrderId || "list"} notify={notify} initialId={initialOrderId} initialDetail={initialOrder} />
           ) : section === "customers" ? (
@@ -215,173 +115,12 @@ export default function AdminApp({
           ) : (
             <Empty title="بخش مورد نظر پیدا نشد" />
           )}
-        </main>
-      </div>
       {toast && (
         <div role="status" className={"toast " + (toast.error ? "error" : "")}>
           {toast.text}
         </div>
       )}
-    </div>
-  );
-}
-function OrderTable({
-  orders,
-  onOpen,
-}: {
-  orders: OrderSummary[];
-  onOpen?: (id: string) => void;
-}) {
-  return <ManagementTable remote title="سفارش‌ها" columns={["سفارش / مشتری","آخرین تغییر","مبلغ","وضعیت"]} rows={orders.map(o=>({id:o.id,emphasis:o.attention?.required || o.attention?.unread,values:[o.title,date(o.updated_at || o.created_at),formatToman(o.final_price??o.estimate),statuses[o.status]],
-    cells:[<span key={o.id}>{o.title}<small>{orderServiceLabel(o.service)}</small><OrderAttention state={o.attention}/><small>{o.customer?.trim()||o.phone} · <PrintingIdentifier value={o.code}/></small></span>,null,null,<Status key={o.status} value={o.status} label={statuses[o.status]}/>],
-    actions:onOpen?<button onClick={()=>onOpen(o.id)}>{o.attention?.required ? o.attention.label : "بررسی سفارش"}</button>:<Link href={"/admin/orders/"+o.id}>مشاهده</Link>}))}/>;
-}
-function Overview({ initialData }: { initialData?: OverviewResult }) {
-  const { data, error, loading, reload } = useData<OverviewResult>("admin/overview", true, initialData);
-  if (error) return <ErrorState error={error} reload={reload} />;
-  if (loading || !data) return <Loading />;
-  const total = Number(data.summary.total);
-  const active = data.counts
-    .filter((x) => !["completed", "cancelled"].includes(x.status))
-    .reduce((n, x) => n + x.count, 0);
-  const max = Math.max(1, ...data.trend.map((x) => x.count));
-  return (
-    <>
-      <div className="admin-heading">
-        <div>
-          <span className="eyebrow">یک نگاه به جریان کار</span>
-          <h2>روز تازه، داستان‌های تازه.</h2>
-          <p>وضعیت چاپخانه و سفارش‌ها را اینجا دنبال کنید.</p>
-        </div>
-        <a href="/order" className="button button-sm" target="_blank">
-          <Plus size={16} />
-          سفارش جدید
-        </a>
-      </div>
-      <div className="metrics-grid">
-        {[
-          {
-            t: "کل سفارش‌ها",
-            v: total,
-            s: "تمام سفارش‌های ثبت‌شده",
-            i: ShoppingBag,
-          },
-          {
-            t: "در جریان تولید",
-            v: active,
-            s: "از بررسی تا آماده تحویل",
-            i: Printer,
-          },
-          {
-            t: "مشتریان",
-            v: data.summary.customers,
-            s: "بر اساس شماره همراه یکتا",
-            i: Users,
-          },
-          {
-            t: "ارزش سفارش‌ها",
-            v: Number(data.summary.value),
-            s: "شامل برآوردها، بدون لغوشده",
-            i: Wallet,
-          },
-        ].map((m) => (
-          <div className="metric" key={m.t}>
-            <div className="metric-top">
-              <span>{m.t}</span>
-              <m.i />
-            </div>
-            <strong>{m.i === Wallet ? formatToman(m.v) : money(m.v)}</strong>
-            <small>{m.s}</small>
-          </div>
-        ))}
-      </div>
-      <div className="admin-grid">
-        <section className="panel">
-          <div className="panel-title">
-            <h3>روند ثبت سفارش</h3>
-            <span>۳۰ روز اخیر</span>
-          </div>
-          {data.trend.length ? (
-            <div
-              className="chart-area"
-              role="img"
-              aria-label={
-                "تعداد سفارش روزانه: " +
-                data.trend.map((d) => d.day + ": " + d.count).join("، ")
-              }
-            >
-              {data.trend.map((d) => (
-                <div
-                  className="chart-col"
-                  key={d.day}
-                  style={{ height: Math.max(6, (d.count / max) * 145) }}
-                >
-                  <b>{money(d.count)}</b>
-                  <span>
-                    {new Intl.DateTimeFormat("fa-IR", {
-                      month: "numeric",
-                      day: "numeric",
-                    }).format(new Date(d.day))}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty
-              title="هنوز سفارشی ثبت نشده"
-              text="نمودار با ثبت اولین سفارش شکل می‌گیرد."
-            />
-          )}
-        </section>
-        <section className="panel">
-          <div className="panel-title">
-            <h3>وضعیت سفارش‌ها</h3>
-            <span>{money(total)} سفارش</span>
-          </div>
-          <div className="status-progress">
-            {["new", "review", "awaiting_customer_approval", "confirmed", "printing", "binding", "ready", "completed", "cancelled"].map(
-              (s) => {
-                const count =
-                  data.counts.find((c) => c.status === s)?.count || 0;
-                return (
-                  <div key={s}>
-                    <div className="progress-label">
-                      <span>{statuses[s]}</span>
-                      <span>{money(count)}</span>
-                    </div>
-                    <div className="progress-track">
-                      <div
-                        style={{
-                          width: (total ? (count / total) * 100 : 0) + "%",
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              },
-            )}
-          </div>
-        </section>
-      </div>
-      <section className="panel table-panel">
-        <div className="panel-title">
-          <h3>جدیدترین سفارش‌ها</h3>
-          <Link prefetch={false} className="text-link" href="/admin/orders">
-            همه سفارش‌ها <ArrowUpLeft size={16} />
-          </Link>
-        </div>
-        {data.recent.length ? (
-          <OrderTable orders={data.recent} />
-        ) : (
-          <Empty
-            title="اولین سفارش در راه است"
-            text="سفارش‌های وب‌سایت به صورت خودکار اینجا نمایش داده می‌شوند."
-          />
-        )}
-      </section>
-      <div className="notice">
-      </div>
-    </>
+    </AdminShell>
   );
 }
 function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialId?: string; initialDetail?: AdminOrderDetailData }) {
@@ -389,7 +128,6 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
   const params = useSearchParams();
   const selected = initialId;
   const query = params.get("q") ?? "";
-  const [search, setSearch] = useState(query);
   const status = params.get("status") ?? "";
   const service = params.get("service") ?? "";
   const attention = params.get("attention") ?? "";
@@ -439,22 +177,22 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
         </a>
       </div>
       <section className="panel table-panel">
+        <div className="order-quick-filters" role="group" aria-label="فیلتر سریع سفارش‌ها">{[["","همه"],["new","جدید"],["confirmed","قیمت تأییدشده"],["printing","در حال چاپ"],["ready","آماده تحویل"]].map(([value,label]) => <button key={value} type="button" aria-pressed={status === value && !attention} onClick={() => filter({status:value,attention:""})}>{label}</button>)}<button type="button" aria-pressed={attention === "mine"} onClick={() => filter({status:"",attention:"mine"})}>نیازمند اقدام من</button></div>
         <form
           className="filterbar"
           onSubmit={(e) => {
             e.preventDefault();
-            filter({q:search.trim()});
+            filter({q:String(new FormData(e.currentTarget).get("q") || "").trim()});
           }}
         >
           
           <DateSort oldest={oldestFirst} change={v=>filter({oldestFirst:v})}/>
-          <button type="button" className="icon-button" disabled={loading} onClick={reload} aria-label="تازه‌سازی سفارش‌ها" title="تازه‌سازی سفارش‌ها">↻</button>
+          <button type="button" className="icon-button" disabled={loading} onClick={reload} aria-label="تازه‌سازی سفارش‌ها" title="تازه‌سازی سفارش‌ها"><RefreshCw size={17}/></button>
           <input
             className="search-input"
             aria-label="جست‌وجوی سفارش"
             placeholder="عنوان، مشتری، شماره یا کد سفارش…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            key={query} name="q" defaultValue={query}
           />
           <select aria-label="فیلتر نوع خدمت" value={service} onChange={e=>filter({service:e.target.value})}><option value="">همه خدمات</option>{Object.entries(orderServices).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>
           <ActionFilter value={attention} change={v=>filter({attention:v})}/>
@@ -482,7 +220,7 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
         ) : error ? (
           <ErrorState error={error} reload={reload} />
         ) : data && data.orders.length ? (
-          <OrderTable orders={data.orders} onOpen={id=>router.push("/admin/orders/" + encodeURIComponent(id) + suffix)} />
+          <AdminOrderTable orders={data.orders} onOpen={id=>router.push("/admin/orders/" + encodeURIComponent(id) + suffix)} />
         ) : (
           <Empty
             title="سفارشی پیدا نشد"

@@ -109,7 +109,14 @@ internal static class CustomerExperienceApiScenarios
         await Request("POST", "customer/login", new { phone = AuthFixture.Phone, password = AuthFixture.Password });
         await Request("GET", "admin/overview", expected: 401);
         await Request("POST", "auth/login", new { username = "admin", password = AuthFixture.Password });
-        await Request("GET", "admin/overview");
+        var overview = await Request("GET", "admin/overview");
+        var work = await Request("GET", "admin/orders?attention=mine&pageSize=3");
+        check(JsonNode.DeepEquals(overview["priority"]!["total"], work["total"]) &&
+            JsonNode.DeepEquals(overview["priority"]!["orders"], work["orders"]),
+            "overview priority count and rows match the authorized operational inbox before pagination");
+        var recentList = await Request("GET", "admin/orders?pageSize=6");
+        check(JsonNode.DeepEquals(overview["recent"], recentList["orders"]),
+            "dashboard recent orders preserve service, manual estimates, status and recipient-specific attention");
         var adminDetail = await Request("GET", "admin/orders/" + ids[0]);
         check(adminDetail["order"]!["spec"]!["priceBreakdown"] != null && host.Data.Orders[ids[0]]["spec"]!.ToString() == historical,
             "administrators keep access to stored historical calculation details without rewriting them");

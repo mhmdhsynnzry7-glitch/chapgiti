@@ -1,3 +1,4 @@
+export const BOOKLET_SERVICE_ID = "132b3a11-52d5-4a58-8d2b-000000000007";
 export type ServiceRecord = {
   id: string; slug: string; title: string; subtitle: string; description: string;
   fullDescription: string; image: string; icon: string; color: string;

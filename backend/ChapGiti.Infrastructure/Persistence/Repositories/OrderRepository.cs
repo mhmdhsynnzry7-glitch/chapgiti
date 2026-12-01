@@ -6,6 +6,9 @@ namespace ChapGiti.Infrastructure.Persistence.Repositories;
 
 internal sealed class OrderRepository(SqlStore db) : IOrderRepository
 {
+    public async Task<bool> OrderFileReferenced(string objectKey) =>
+        await db.One("SELECT id FROM dbo.Files WITH (READCOMMITTEDLOCK) WHERE object_key=@p0", objectKey) != null;
+
     public async Task<bool> TrackingCodeInUse(string code) =>
         await db.One("SELECT code FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE code=@p0",code) != null;
 

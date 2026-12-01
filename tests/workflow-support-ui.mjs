@@ -60,6 +60,7 @@ export async function workflowSupportChecks({ page, base, check,control }) {
   await page.getByRole("button",{name:"شروع چاپ",exact:true}).waitFor();
   page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"شروع چاپ",exact:true}).click();
   await page.getByRole("button",{name:"پایان چاپ و ارسال به صحافی",exact:true}).waitFor();
+  await page.getByRole("tab",{name:"یادداشت داخلی"}).click();
   await page.locator('textarea[name=operationalNote]').fill("Private browser operational note");
   const savedNote=page.waitForResponse(response=>response.url().endsWith("/notes")&&response.request().method()==="POST");
   await page.getByRole("button",{name:"ثبت یادداشت اجرایی",exact:true}).click();assert.equal((await savedNote).status(),200);
@@ -83,7 +84,7 @@ export async function workflowSupportChecks({ page, base, check,control }) {
   assert.equal(support.status,200);const ticketId=support.body.id;
   assert.equal(ticketId,linkedTicketId);
   await page.goto(base+"/admin/tickets/"+ticketId);
-  await page.getByText("پیگیری سفارش تکمیل‌شده آزمایشی",{exact:true}).waitFor();
+  await page.getByRole("region",{name:"پیام‌های گفتگو"}).getByText("پیگیری سفارش تکمیل‌شده آزمایشی",{exact:true}).waitFor();
   check(await page.getByRole("button",{name:"ارسال پاسخ",exact:true}).isVisible(),"order-linked support permits explicit admin replies");
   await page.goto(base+"/admin/activity");await page.getByLabel("نوع فعالیت").selectOption("ticket_created");
   await page.locator('.admin-content a[href="/admin/tickets/'+ticketId+'"]').waitFor();check(true,"activity timeline links actual support creation to its conversation");

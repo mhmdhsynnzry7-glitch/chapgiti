@@ -9,9 +9,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUp, ArrowDown, Plus, Save } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { sessionFetch } from "@/lib/session-client";
+import SearchResultEditor from "./search-result-editor";
 import { useApiResource } from "@/hooks/use-api-resource";
 import { normalizeDigits } from "@/lib/pricing";
-import { servicePayload, type ServiceRecord } from "@/lib/services";
+import { BOOKLET_SERVICE_ID, servicePayload, type ServiceRecord } from "@/lib/services";
 
 type Props = { initialId?: string; notify: (message: string, error?: boolean) => void };
 const blank = (order: number): ServiceRecord => ({ id: "", slug: "", title: "", subtitle: "", description: "", fullDescription: "", image: "", icon: "book", color: "blue", features: [], sections: [], seoTitle: "", seoDescription: "", displayOrder: order, active: false, version: 1, aliases: [] });
@@ -111,10 +112,10 @@ function ServiceEditor({ initial, notify, onSaved }: { initial: ServiceRecord; n
     <form className="panel" onSubmit={save} aria-busy={busy || uploading}>
       <fieldset disabled={busy || uploading} className="service-editor-fields"><legend>اطلاعات خدمت</legend>
         <div className="form-grid">
-          <label className="field">عنوان خدمت<input name="title" required minLength={2} maxLength={120} value={draft.title} onChange={e => change({ title: e.target.value })} /></label>
+          <label className="field">عنوان خدمت<input id="service-title" name="title" required minLength={2} maxLength={120} value={draft.title} onChange={e => change({ title: e.target.value })} /></label>
           <label className="field">نشانی خدمت<input name="slug" dir="ltr" required maxLength={100} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={draft.slug} onChange={e => change({ slug: e.target.value })} /><small>حروف کوچک انگلیسی، عدد و خط تیره؛ نشانی قبلی به نشانی جدید هدایت می‌شود.</small></label>
           <label className="field full">زیرعنوان<input name="subtitle" maxLength={180} value={draft.subtitle} onChange={e => change({ subtitle: e.target.value })} /></label>
-          <label className="field full">توضیح کوتاه<textarea name="description" required minLength={10} maxLength={600} rows={3} value={draft.description} onChange={e => change({ description: e.target.value })} /></label>
+          <label className="field full">توضیح کوتاه<textarea id="service-description" name="description" required minLength={10} maxLength={600} rows={3} value={draft.description} onChange={e => change({ description: e.target.value })} /></label>
           <label className="field full">توضیحات کامل<textarea name="fullDescription" maxLength={12000} rows={8} value={draft.fullDescription} onChange={e => change({ fullDescription: e.target.value })} /></label>
           <label className="field full">ویژگی‌ها<textarea name="features" rows={5} maxLength={1932} value={featuresText} onChange={e => setFeaturesText(e.target.value)} /><small>هر ویژگی در یک خط؛ حداکثر ۱۲ مورد، هر مورد ۱۶۰ کاراکتر.</small></label>
           <label className="field">ترتیب نمایش<input name="displayOrder" inputMode="numeric" required value={displayDigits(orderText)} onChange={e => setOrderText(normalizeDigits(e.target.value))} /></label>
@@ -128,6 +129,10 @@ function ServiceEditor({ initial, notify, onSaved }: { initial: ServiceRecord; n
           {draft.image && <button type="button" className="text-link" onClick={() => change({ image: "" })}>حذف تصویر و استفاده از تصویرسازی پیش‌فرض</button>}
           <p className="settings-note">PNG / JPG / WebP تا ۵ مگابایت؛ بدون تصویر، تصویرسازی فعلی سایت نمایش داده می‌شود.</p>
         </section>
+        <SearchResultEditor title={draft.title} description={draft.description} path={"/services/" + draft.slug}
+          titleInput="service-title" descriptionInput="service-description" custom={draft.id === BOOKLET_SERVICE_ID ? {
+            title:draft.seoTitle, description:draft.seoDescription, update:(seoTitle,seoDescription) => change({seoTitle,seoDescription})
+          } : undefined}/>
         <SectionEditor sections={draft.sections} change={sections=>change({sections})}/>
       </fieldset>
       {uploading && <p role="status">در حال بارگذاری تصویر…</p>}

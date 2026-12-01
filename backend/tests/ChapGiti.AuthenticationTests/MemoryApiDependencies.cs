@@ -165,6 +165,8 @@ public class MemoryRepositoryProxy : DispatchProxy
             case "OrderFiles":return Rows(Data.Files.Values.Where(f=>f.Str("order_id")==S(0)));
             case "CountFiles":return Row(new(){["n"]=Data.Files.Values.Count(r=>r.Str("order_id")==S(0))});
             case "InsertFile":Data.Files[S(0)]=new(){["id"]=a[0],["order_id"]=a[1],["object_key"]=a[2],["name"]=a[3],["size"]=a[4],["created_at"]=a[5]};return Task.FromResult(1);
+            case "OrderFileReferenced":return Task.FromResult(Data.Files.Values.Any(row => row.Str("object_key")==S(0)));
+            case "TicketFileReferenced":return Task.FromResult(Data.Attachments.ContainsKey(S(0)));
             case "FindFile":return Row(Data.Files.GetValueOrDefault(S(0)));
             case "FindOwnedFile":return Row(Data.Files.TryGetValue(S(0),out var ownedFile)&&Data.Orders.TryGetValue(ownedFile.Str("order_id"),out var privateFileOrder)&&privateFileOrder.Str("customer_id")==S(1)?ownedFile:null);
             case "SearchOrders":return Rows((Convert.ToBoolean(a[5]) ? FilteredOrders(S(0),S(1)).Reverse() : FilteredOrders(S(0),S(1))).Skip(Convert.ToInt32(a[3])).Take(Convert.ToInt32(a[4])));

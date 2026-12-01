@@ -1,3 +1,5 @@
+using ChapGiti.Application.Notifications;
+
 namespace ChapGiti.Application.Features;
 
 public sealed class AdminOrderService(
@@ -20,13 +22,16 @@ public sealed class AdminOrderService(
     {
         var counts = await repository.StatusCounts();
         var summary = await repository.Summary();
-        var recent = await repository.RecentOrders();
+        var recipient = new NotificationRecipient("admin", user.Str("id"));
+        var recent = await inbox.Page(new(recipient, "", "", "", 0, 6));
+        var priority = await inbox.Page(new(recipient, "", "", "mine", 0, 3));
         var trend = await repository.DailyTrend(DateTime.UtcNow.AddDays(-30));
         return UseCaseResult.Json(new
         {
             counts,
             summary,
-            recent,
+            recent = recent.Items,
+            priority = new { total = priority.Total, orders = priority.Items },
             trend,
             user = new
             {

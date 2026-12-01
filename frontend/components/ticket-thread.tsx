@@ -25,7 +25,9 @@ import { defaultTicketLimits, ticketTime } from "@/lib/tickets";
 export default function TicketThread({
   initial,
   admin = false,
+  onChanged,
 }: {
+  onChanged?: () => void;
   initial: TicketThreadResult;
   admin?: boolean;
 }) {
@@ -37,6 +39,13 @@ export default function TicketThread({
   const [files, setFiles] = useState<File[]>([]);
   const limits = data.attachmentLimits ?? defaultTicketLimits;
   const sending = useRef(false);
+  const transcript = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
+  const lastMessageId = data.messages.at(-1)?.id;
+  useEffect(() => {
+    const node = transcript.current;
+    if (node && followLatest.current) node.scrollTop = node.scrollHeight;
+  }, [lastMessageId]);
   const router = useRouter();
   const path = (admin ? "admin/tickets/" : "tickets/") + data.ticket.id;
   const request = useCallback(
@@ -121,8 +130,10 @@ export default function TicketThread({
       } else {
         await request("/messages",{method:"POST",body:JSON.stringify({message,idempotencyKey})});
       }
+      onChanged?.();
       setFiles([]);
       setMessage("");
+      followLatest.current = true;
       setRequestKey("");
       await refresh().catch(()=>setError("پیام ثبت شد. برای دریافت نسخهٔ تازهٔ گفت‌وگو، صفحه را تازه کنید."));
     } catch (cause) {
@@ -140,6 +151,7 @@ export default function TicketThread({
         method: "PATCH",
         body: JSON.stringify({ status: value }),
       });
+      onChanged?.();
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "ذخیره انجام نشد.");
@@ -180,14 +192,17 @@ export default function TicketThread({
               data.ticket.order_id
             }
           >
-            {data.ticket.order_title} · <bdi>{data.ticket.order_code}</bdi>
+            {data.ticket.order_title} · <bdi>{displayDigits(data.ticket.order_code || '')}</bdi>
           </Link>{" · "}<Link prefetch={false} href={(admin ? "/admin/orders/" : "/account/orders/") + data.ticket.order_id + "#order-files"}>فایل‌های سفارش</Link>
         </p>
       )}
       {!!data.orderFiles?.length && <details className="support-order-files"><summary>مشاهدهٔ فایل‌های سفارش مرتبط ({data.orderFiles.length.toLocaleString("fa-IR")})</summary>
-        <ul>{data.orderFiles.map(file=><li key={file.id}><a href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id} download>{file.name}</a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت {(file.created_at || file.createdAt) && <> · {ticketTime((file.created_at || file.createdAt)!)}</>}</li>)}</ul>
+        <ul>{data.orderFiles.map(file=><li key={file.id}><a href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id} download><bdi dir="auto">{file.name}</bdi></a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت {(file.created_at || file.createdAt) && <> · {ticketTime((file.created_at || file.createdAt)!)}</>}</li>)}</ul>
       </details>}
-      <div className="ticket-messages">
+      <div className="ticket-messages" ref={transcript} tabIndex={0} role="region" aria-label="پیام‌های گفتگو" onScroll={event => {
+        const node = event.currentTarget;
+        followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+      }}>
         {uniqueById(data.messages).map((item) => (
           <article
             key={item.id}
@@ -210,7 +225,7 @@ export default function TicketThread({
             </div>
             {item.message && <p>{item.message}</p>}
             {!!item.attachments?.length && <ul>{item.attachments.map(file=><li key={file.id}>
-              <a href={"/api/"+path+"/attachments/"+file.id} download>{file.name}</a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت · {ticketTime(file.created_at || item.created_at)}
+              <a href={"/api/"+path+"/attachments/"+file.id} download><bdi dir="auto">{file.name}</bdi></a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت · {ticketTime(file.created_at || item.created_at)}
             </li>)}</ul>}
           </article>
         ))}

@@ -1,7 +1,7 @@
 "use client";
 import { displayDigits } from "@/lib/persian-digits";
 
-import { formatToman } from "@/lib/money";
+import EstimateSummary, { type Calculation } from "./estimate-summary";
 import { sessionFetch } from "@/lib/session-client";
 import Link from "next/link";
 import PrintRequestLink from "./print-request-link";
@@ -15,20 +15,11 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import BookSpecFields from "./book-spec-fields";
-import { money, type PrintSpec } from "@/lib/pricing";
+import { type PrintSpec } from "@/lib/pricing";
 import type { CustomerProfile } from "@/lib/customer";
 import { validatePrintSpec } from "@/lib/print-spec";
 import { usePrintCatalog, CatalogStatus } from "./print-catalog-provider";
 import { catalogDefaults, attachCatalogIds } from "@/lib/print-catalog";
-type Calculation = {
-  extras: number;
-  unitBeforeDiscount: number;
-  subtotal: number;
-  discountPercent: number;
-  unit: number;
-  total: number;
-  spine: number;
-};
 type CalculatorProps = {
   customer: CustomerProfile | null;
 };
@@ -172,21 +163,7 @@ function CalculatorFields({ customer }: CalculatorProps) {
             </div>
           ) : (
             <>
-              <div className="result-values">
-                <dl className="price-summary">
-                  <div><dt>قطع کتاب</dt><dd>{options.bookSizes[spec.size]?.label}</dd></div>
-                  <div><dt>تیراژ</dt><dd>{money(spec.quantity)} جلد</dd></div>
-                  <div><dt>قیمت هر جلد قبل از تخفیف</dt><dd>{formatToman(result.unitBeforeDiscount)}</dd></div>
-                  <div><dt>قیمت هر جلد بعد از تخفیف</dt><dd>{formatToman(result.unit)}</dd></div>
-                  <div><dt>تخفیف تیراژ</dt><dd>{result.discountPercent.toLocaleString("fa-IR")+"٪"}</dd></div>
-                  <div><dt>جمع مبلغ مشمول تخفیف</dt><dd>{formatToman(result.subtotal)}</dd></div>
-                  <div><dt>مبلغ نهایی</dt><dd><strong>{formatToman(result.total)}</strong></dd></div>
-                </dl>
-                <div className="spine-estimate">
-                  <BookOpen size={16} />
-                  عطف تقریبی: <b>{money(result.spine)} میلی‌متر</b>
-                </div>
-              </div>
+              <EstimateSummary result={result} cut={options.bookSizes[spec.size]?.label} quantity={spec.quantity}/>
               {fresh && (
                 <PrintRequestLink className="button button-full" spec={spec}>
                   ارسال درخواست چاپ

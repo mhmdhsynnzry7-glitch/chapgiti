@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream }
 import { pathToFileURL } from 'node:url';
 const root=process.cwd(), stage=process.argv.includes('--load-only')?'load-check':process.argv.includes('--screenshots-only')?'screenshots':process.argv.includes('--focus-order')?'diagnostic':process.argv.includes('--final')?'final':'baseline';
 const cmsV2=process.argv.includes('--cms-v2');
+const adminV2=process.argv.includes('--admin-v2');
 const out=process.env.CHAP_BROWSER_EVIDENCE ? path.resolve(process.env.CHAP_BROWSER_EVIDENCE) : cmsV2?path.resolve('.qa/cms-v2',process.argv.includes('--perf-recheck')?'performance-recheck':process.argv.includes('--perf-only')?'performance':'visual'):path.resolve('.qa/full-audit',stage);mkdirSync(out,{recursive:true});
 assert.ok(existsSync('frontend/.next/BUILD_ID'));
 assert.notEqual(JSON.parse(readFileSync('frontend/.next/required-server-files.json','utf8')).config.output,'standalone');
@@ -56,6 +57,14 @@ try{
  await discover.close();
  const protectedPaths=['/calculator','/order','/account','/account/orders','/account/orders/'+orderId,'/customer/profile','/tickets','/tickets/'+ticketId,'/track'];
  const adminPaths=['/admin/services','/admin/services/new','/admin/services/'+firstService.id,'/admin','/admin/orders','/admin/orders?status=new','/admin/orders/'+orderId,'/admin/customers','/admin/profile','/admin/banners','/admin/portfolio','/admin/articles','/admin/tickets','/admin/tickets/'+ticketId,'/admin/settings','/admin/activity','/admin/audit','/admin/messages','/admin/admins','/admin/sms'];
+ if(adminV2){
+  assert.equal((await request(admin,'POST','admin/articles/prepare-drafts')).status,200);
+  const article=(await request(admin,'GET','admin/articles?pageSize=50')).body.items[0];
+  const draft=(await request(admin,'GET','admin/articles/'+article.id)).body;
+  assert.equal((await request(admin,'PUT','admin/articles/'+article.id,{...draft,status:'published',coverAssetId:'',coverAlt:''})).status,200);
+  publicPaths.push('/blog/'+article.slug);
+  adminPaths.push('/admin/administrators','/admin/print-settings','/admin/articles/new','/admin/articles/'+article.id);
+ }
  const cases=[...publicPaths.map(url=>({role:'guest',context:guest,url})),...protectedPaths.map(url=>({role:'guest',context:guest,url})),...protectedPaths.map(url=>({role:'customer',context:customer,url})),...adminPaths.map(url=>({role:'admin',context:admin,url}))];
  const axes=path.resolve('frontend/node_modules/axe-core/axe.min.js');assert.ok(existsSync(axes));
  if(!process.argv.includes('--perf-only')&&!process.argv.includes('--load-only')){
@@ -74,7 +83,7 @@ try{
   if(item.role==='customer' && item.url==='/account') await p.locator('.customer-orders tbody tr').first().waitFor();
   await p.evaluate(()=>document.fonts.ready);
   result.pages.push({role:item.role,url:item.url,status:response?.status(),destination:new URL(p.url()).pathname,title:await p.title(),h1:await p.locator('h1').count()});
-  for(const width of [320,360,390,768,1024,1440,1920]){
+  for(const width of [320,360,390,768,1024,1280,1366,1440,1920]){
    await p.setViewportSize({width,height:1000});await pause(40);
    const geometry=await p.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,rtl:document.documentElement.dir==='rtl',font:getComputedStyle(document.body).fontFamily,offenders:document.documentElement.scrollWidth>innerWidth+1?[...document.querySelectorAll('main *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.left<0||r.right>innerWidth)}).map(e=>({tag:e.tagName,class:e.getAttribute('class'),left:e.getBoundingClientRect().left,right:e.getBoundingClientRect().right,html:e.outerHTML.slice(0,180)})):[]}));
    result.responsive.push({role:item.role,url:item.url,width,...geometry});
@@ -84,9 +93,10 @@ try{
   const a=await p.evaluate(async()=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return {passes:r.passes.length,incomplete:r.incomplete.map(i=>({id:i.id,nodes:i.nodes.length})),violations:r.violations.map(v=>({id:v.id,impact:v.impact,help:v.help,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary}))}))};});
   result.accessibility.push({role:item.role,url:item.url,width:1440,...a});
   if(process.argv.includes('--final')){await p.setViewportSize({width:390,height:844});const mobileAxe=await p.evaluate(async()=>{const r=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return {passes:r.passes.length,violations:r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary}))}))};});result.accessibility.push({role:item.role,url:item.url,width:390,...mobileAxe});await p.setViewportSize({width:1440,height:1000});}
-  if((cmsV2&&(['/services','/services/'+firstService.slug,'/contact','/admin/services','/admin/services/new','/admin/services/'+firstService.id,'/admin/banners','/admin/settings'].includes(item.url)))||['/','/customer?change=1','/calculator','/account/orders/'+orderId,'/tickets/'+ticketId,'/admin','/admin/orders','/admin/orders/'+orderId].includes(item.url)){
+  if((adminV2 && (item.role !== 'guest' || !protectedPaths.includes(item.url))) || (cmsV2&&(['/services','/services/'+firstService.slug,'/contact','/admin/services','/admin/services/new','/admin/services/'+firstService.id,'/admin/banners','/admin/settings'].includes(item.url)))||['/','/customer?change=1','/calculator','/account/orders/'+orderId,'/tickets/'+ticketId,'/admin','/admin/orders','/admin/orders/'+orderId].includes(item.url)){
    const name=(item.role+'-'+item.url.replace(/[^a-z0-9]+/gi,'-')).slice(0,90);
    await pause(350);await p.screenshot({animations:'disabled',path:path.join(out,name+'-desktop.png'),fullPage:true});await p.setViewportSize({width:390,height:844});await pause(350);await p.screenshot({animations:'disabled',path:path.join(out,name+'-mobile.png'),fullPage:true});
+   if(adminV2 && item.url==='/admin/settings'){await p.getByRole('button',{name:'تعرفه‌های چاپ',exact:true}).click();await p.locator('.cut-tariff-panel').first().waitFor();await p.screenshot({animations:'disabled',path:path.join(out,'tariffs-mobile.png'),fullPage:true});await p.setViewportSize({width:1440,height:1000});await p.screenshot({animations:'disabled',path:path.join(out,'tariffs-desktop.png'),fullPage:true});}
   }
   console.log('AUDIT '+item.role+' '+item.url+' violations='+a.violations.length);save();await p.close();
  }
@@ -96,7 +106,7 @@ try{
  const registration=await guest.newPage();await registration.goto(base+'/customer?change=1');await registration.getByRole('button',{name:'ثبت‌نام',exact:true}).click();await registration.locator('input[name=phone]').fill('09129998877');await registration.getByRole('button',{name:'ادامه ثبت‌نام',exact:true}).click();await registration.getByLabel('کد تأیید',{exact:true}).waitFor();
  for(const state of ['otp','profile']){
   if(state==='profile'){await registration.getByLabel('کد تأیید',{exact:true}).fill('0123');await registration.getByRole('button',{name:'تأیید کد و ادامه',exact:true}).click();await registration.locator('input[name=firstName]').waitFor();}
-  for(const width of [360,390,768,1024,1440,1920]){await registration.setViewportSize({width,height:1000});result.responsive.push({role:'registration-'+state,url:'/customer',width,...await registration.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,rtl:document.documentElement.dir==='rtl'}))});}
+  for(const width of [360,390,768,1024,1280,1366,1440,1920]){await registration.setViewportSize({width,height:1000});result.responsive.push({role:'registration-'+state,url:'/customer',width,...await registration.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,rtl:document.documentElement.dir==='rtl'}))});}
   await registration.addScriptTag({path:axes});const a=await registration.evaluate(async()=>{const r=await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}});return {violations:r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary}))}))};});result.accessibility.push({role:'registration-'+state,url:'/customer',...a});await registration.screenshot({animations:'disabled',path:path.join(out,'registration-'+state+'.png'),fullPage:true});
  }
  await registration.close();

@@ -184,7 +184,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
       "the order-card action opens owned details with public history and aggregate prices only");
     await page.goto(base + "/account/orders/" + confirmed.id);
     await activeOrder.waitFor();
-    verify(await activeOrder.getByRole('list',{name:'مراحل سفارش'}).locator('[aria-current="step"]').innerText().then(text => text === "در صف / حال چاپ") && (await activeOrder.locator(".confirmed-order-price").innerText()).includes("۲۴۶٬۸۰۰"), "confirmed order details show the current production step and final price");
+    verify(await activeOrder.getByRole('list',{name:'مراحل سفارش'}).locator('[aria-current="step"]').innerText().then(text => text === "در حال چاپ") && (await activeOrder.locator(".confirmed-order-price").innerText()).includes("۲۴۶٬۸۰۰"), "confirmed order details show the current production step and final price");
     await page.goto(base + "/account/orders/" + cancelled.id);
     await activeOrder.locator(".order-cancelled").waitFor();
     verify(await activeOrder.locator(".order-cancelled").isVisible() && await activeOrder.getByRole("list",{name:"مراحل سفارش"}).count() === 0, "cancelled orders have a dedicated state without inventing a production transition");
@@ -202,7 +202,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
     await page.getByRole("link", { name: "ارسال درخواست چاپ" }).click();
     await page.waitForURL(url => url.pathname === "/order");
     await page.getByRole("complementary").getByText(formatToman(quote.total), {exact:true}).waitFor();
-    verify(await page.locator(".quote-panel .quote-row").count() === 0 && await page.locator(".quote-panel .quote-total strong").innerText() === formatToman(quote.total), "the order form preserves the total and hides cost breakdowns consistently");
+    verify(await page.locator(".quote-panel .quote-row").count() === 0 && await page.locator(".quote-panel .price-summary > div:last-child strong").innerText() === formatToman(quote.total), "the order form preserves the total and hides cost breakdowns consistently");
     await page.locator("input[name=title]").fill("سفارش آزمون تجربه مشتری");
     await page.getByLabel("فایل‌های درخواست چاپ",{exact:true}).setInputFiles({name:"book.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
     await page.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();

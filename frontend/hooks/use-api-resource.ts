@@ -5,7 +5,7 @@ import { api } from "@/lib/api-client";
 
 type Resource<T> = { path: string; revision: number; data: T | null; error: string };
 
-export function useApiResource<T>(path: string, revalidateOnFocus = false, initialData?: T, enabled = true) {
+export function useApiResource<T>(path: string, revalidateOnFocus = false, initialData?: T, enabled = true, externalRevision = 0) {
   const [revision, setRevision] = useState(0);
   const initial = useRef({ path, available: initialData !== undefined });
   const [resource, setResource] = useState<Resource<T> | null>(() => initialData === undefined ? null : { path, revision: 0, data: initialData, error: "" });
@@ -14,7 +14,7 @@ export function useApiResource<T>(path: string, revalidateOnFocus = false, initi
     // Authenticated SSR data is already fresh. Focus/retry still increments the
     // revision and fetches normally; other callers retain client loading.
     if (initial.current.path !== path) initial.current.available = false;
-    if (revision === 0 && initial.current.available) return;
+    if (revision === 0 && externalRevision === 0 && initial.current.available) return;
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setResource({ path, revision, data, error: "" }); })
@@ -23,7 +23,7 @@ export function useApiResource<T>(path: string, revalidateOnFocus = false, initi
           setResource({ path, revision, data: null, error: cause instanceof Error ? cause.message : "دریافت انجام نشد." });
       });
     return () => controller.abort();
-  }, [path, revision, enabled]);
+  }, [path, revision, enabled, externalRevision]);
   useEffect(() => {
     if (!revalidateOnFocus) return;
     const refresh = () => { if (document.visibilityState === "visible") setRevision(value => value + 1); };

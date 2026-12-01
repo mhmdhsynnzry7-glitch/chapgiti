@@ -3,7 +3,7 @@ import Image from "next/image";
 import { notFound, permanentRedirect } from "next/navigation";
 import PageIntro from "@/components/page-intro";
 import { publicServices } from "@/lib/server";
-import { consultationUrl } from "@/lib/services";
+import { BOOKLET_SERVICE_ID, consultationUrl } from "@/lib/services";
 import { BookArt, Check, ArrowUpLeft } from "@/components/ui";
 import { seo } from "@/lib/seo";
 type Props = { params: Promise<{ slug: string }> };
@@ -11,7 +11,7 @@ export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
   const service = (await publicServices()).find(item => item.slug === slug || item.aliases.includes(slug));
   if (!service) return { robots: { index: false, follow: false } };
-  if (service.id!=="132b3a11-52d5-4a58-8d2b-000000000007") return seo(service.title, service.description || service.seoDescription, "/services/" + service.slug);
+  if (service.id !== BOOKLET_SERVICE_ID) return seo(service.title, service.description || service.seoDescription, "/services/" + service.slug);
   const metadata = seo(service.seoTitle || service.title, service.seoDescription || service.description, "/services/" + service.slug);
   return service.seoTitle ? { ...metadata, title: { absolute: service.seoTitle } } : metadata;
 }

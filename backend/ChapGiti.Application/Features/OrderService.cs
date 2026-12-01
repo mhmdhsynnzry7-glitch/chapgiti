@@ -127,7 +127,7 @@ public sealed class OrderService(
             return null;
         });
         }
-        catch { pdfs.Cleanup(written); throw; }
+        catch { await pdfs.Cleanup(written); throw; }
         if (old != null)
             return UseCaseResult.Json(new
             {
@@ -327,7 +327,7 @@ public sealed class OrderService(
         }
         catch
         {
-            pdfs.Cleanup(written);
+            await pdfs.Cleanup(written);
             throw;
         }
         return UseCaseResult.Json(new

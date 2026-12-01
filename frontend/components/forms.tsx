@@ -14,7 +14,7 @@ import {
   Search,
   Copy,
 } from "lucide-react";
-import { defaultSpec, money, type PrintSpec } from "@/lib/pricing";
+import { defaultSpec, type PrintSpec } from "@/lib/pricing";
 import OrderTrackingDetails from "./order-tracking-details";
 import { createRequestId } from "@/lib/request-id";
 import { orderServices } from "@/lib/order-requirements";
@@ -24,7 +24,8 @@ export { api } from "@/lib/api-client";
 import { api } from "@/lib/api-client";
 import type { CustomerProfile } from "@/lib/customer";
 import type { OrderReceipt, TrackingResult } from "@/lib/api-contracts";
-import PrintRequestLink from "./print-request-link";
+import EstimateSummary, { type Calculation } from "./estimate-summary";
+import { ApiError } from "@/lib/api-error";
 import { readRequestSpec, storeRequestSpec, clearRequestSpec } from "@/lib/request-draft";
 
 import { usePrintCatalog, CatalogStatus } from "./print-catalog-provider";
@@ -39,15 +40,10 @@ export function PrintFields({
 }) {
   return <BookSpecFields spec={spec} onChange={setSpec} order />;
 }
-export function QuotePanel({
-  spec,
-  link = true,
-}: {
-  spec: PrintSpec;
-  link?: boolean;
-}) {
+function QuotePanel({ spec, service }: { spec: PrintSpec; service: string }) {
   const catalog = usePrintCatalog();
-  const [quoted, setQuoted] = useState<{key: string; total?: number; unit?:number; error?: string} | null>(null);
+  const [quoted, setQuoted] = useState<{ key: string; result?: Calculation; error?: string }>();
+  const [retry, setRetry] = useState(0);
   const key = JSON.stringify(spec);
   useEffect(() => {
     const abort = new AbortController();
@@ -55,40 +51,26 @@ export function QuotePanel({
       try {
         if (!catalog.options || catalog.error) return;
         const payload = attachCatalogIds(validatePrintSpec(JSON.parse(key), catalog.options), catalog.items);
-        const value = await api<{total: number; unit:number}>("quote", {method: "POST", body: JSON.stringify(payload), signal: abort.signal});
-        if (!abort.signal.aborted) setQuoted({key, total: value.total,unit:value.unit});
-      } catch (cause) { if (!abort.signal.aborted) setQuoted({key,error:cause instanceof Error ? cause.message : "دریافت برآورد انجام نشد."}); }
+        const result = await api<Calculation>("quote", {method:"POST", body:JSON.stringify(payload), signal:abort.signal});
+        if (!abort.signal.aborted) setQuoted({key, result});
+      } catch (cause) {
+        if (abort.signal.aborted) return;
+        const manual = service === "booklet-printing" && cause instanceof ApiError &&
+          ["CUT_TARIFF_NOT_CONFIGURED","CUT_TARIFF_APPROVAL_REQUIRED","FINISHING_TARIFF_NOT_CONFIGURED"].includes(cause.code);
+        setQuoted({key, error:manual ? "تعرفهٔ تأییدشده برای این مشخصات موجود نیست. درخواست جزوه ثبت می‌شود و چاپخانه قیمت را اعلام می‌کند." :
+          cause instanceof Error ? cause.message : "دریافت برآورد انجام نشد."});
+      }
     }, 500);
     return () => { clearTimeout(timer); abort.abort(); };
-  }, [catalog.options, catalog.error, catalog.items, key]);
-  const valid = quoted?.key === key && quoted.total !== undefined;
-  return (
-    <aside className="panel quote-panel" aria-live="polite">
-      <div className="panel-title">
-        <h2>برآورد سفارش شما</h2>
-        <span>تومان</span>
-      </div>
-      <div className="quote-total">
-        <span>برآورد کل · {money(spec.quantity)} جلد</span>
-        <strong>{valid ? formatToman(quoted!.total!) : "—"}</strong>
-      </div>
-      <dl className="order-spec-summary">
-        <div><dt>قطع کتاب</dt><dd>{catalog.options?.bookSizes[spec.size]?.label}</dd></div>
-        {valid && <div><dt>برآورد هر جلد</dt><dd>{formatToman(quoted!.unit)} برای هر جلد</dd></div>}
-        {!!spec.details?.extras.length && <div><dt>خدمات تکمیلی</dt><dd>{spec.details.extras.map(k=>catalog.options?.finishingServices[k]?.label).filter(Boolean).join("، ")}</dd></div>}
-      </dl>
-      {link && valid && (
-        <PrintRequestLink className="button button-full" spec={spec}>
-          ارسال درخواست چاپ <ArrowUpLeft size={18} />
-        </PrintRequestLink>
-      )}
-      <p>
-        قیمت نهایی پس از بررسی فایل و تأیید مشخصات اعلام می‌شود. هزینه طراحی،
-        خدمات نشر و ارسال جداگانه محاسبه می‌شود.
-      </p>
-      {quoted?.key === key && quoted.error && <p className="notice" role="status">{quoted.error}</p>}
-    </aside>
-  );
+  }, [catalog.options, catalog.error, catalog.items, key, service, retry]);
+  const current = quoted?.key === key ? quoted : undefined;
+  return <aside className="panel quote-panel calculation-result" aria-live="polite">
+    <div className="result-heading"><div><h2>برآورد سفارش شما</h2><span>مبالغ به تومان</span></div></div>
+    {current?.result ? <EstimateSummary result={current.result} cut={catalog.options?.bookSizes[spec.size]?.label} quantity={spec.quantity} booklet={service === "booklet-printing"}/> :
+      current?.error ? <p role="status">{current.error} <button className="button button-outline button-sm" type="button" onClick={() => setRetry(value => value + 1)}>تلاش دوباره</button></p> :
+      <p role="status">در حال بررسی مشخصات برای برآورد…</p>}
+    <p className="estimate-note">قیمت نهایی پس از بررسی فایل و تأیید مشخصات اعلام می‌شود. طراحی، خدمات نشر و ارسال جداگانه محاسبه می‌شوند.</p>
+  </aside>;
 }
 export function OrderForm(props: Parameters<typeof OrderFormFields>[0]) {
   const hydrated = useHydrated();
@@ -257,14 +239,7 @@ function OrderFormFields({
           <h2>درخواست چاپ و نشر</h2>
           <span>ثبت سفارش اولیه</span>
         </div>
-        <div className="form-section-label">
-          <span>۱</span> مشخصات کتاب
-        </div>
-        <PrintFields spec={spec} setSpec={next=>{
-          setSpec(next);
-          try {storeRequestSpec(sessionStorage,next);} catch { /* Keep unfinished fields in the form until valid. */ }
-        }}/>
-        <div className="form-section-label"><span>۲</span> مشخصات درخواست</div>
+        <div className="form-section-label"><span>۱</span> مشخصات درخواست</div>
         <div className="form-grid" style={{ marginBottom: 20 }}>
           <label className="field">
             {service==="booklet-printing" ? "عنوان جزوه" : "عنوان کتاب یا پروژه"}
@@ -312,11 +287,18 @@ function OrderFormFields({
         </details>
         <hr className="form-divider" />
         <div className="form-section-label">
-          <span>۳</span> فایل‌های درخواست
+          <span>۲</span> فایل‌های درخواست
         </div>
         {policy && <p>{service==="book-printing"||service==="booklet-printing" ? "یک تا سه فایل PDF یا Word بارگذاری کنید. فایل Word برای ثبت درخواست کافی است." : policy.minimumFiles===2 ? "حداقل دو و حداکثر سه فایل مرتبط با درخواست خود بارگذاری کنید." : "یک تا سه فایل مرتبط با درخواست خود بارگذاری کنید."}</p>}
         {policy ? <FilePicker label="فایل‌های درخواست چاپ" disabled={pending} limits={{count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions}} minimum={policy.minimumFiles} files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
         {files.length>0 && selectionError && policy && <p role="alert">{selectionError}</p>}
+        <div className="form-section-label">
+          <span>۳</span> مشخصات چاپ
+        </div>
+        <PrintFields spec={spec} setSpec={next=>{
+          setSpec(next);
+          try {storeRequestSpec(sessionStorage,next);} catch { /* Keep unfinished fields in the form until valid. */ }
+        }}/>
         <label className="check-field" style={{ marginTop: 20 }}>
           <input type="checkbox" required checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} />
           <span>
@@ -343,10 +325,7 @@ function OrderFormFields({
           <small>بدون پرداخت آنلاین</small>
         </div>
       </div>
-      <QuotePanel
-        spec={spec}
-        link={false}
-      />
+      <QuotePanel key={service} spec={spec} service={service}/>
     </form>
   );
 }

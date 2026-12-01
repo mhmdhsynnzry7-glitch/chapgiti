@@ -46,7 +46,8 @@ public sealed class OrderPdfFiles(IOrderRepository orders, IOrderCorrectionRepos
         await corrections.LinkFile(orderId, id, null, version);
         return file;
     }
-    public void Cleanup(IEnumerable<string> written) { foreach (var key in written) storage.DeletePdf(key); }
+    public Task Cleanup(IEnumerable<string> written) =>
+        PrivateFileRecovery.RemoveUnreferenced(written, orders.OrderFileReferenced, storage.DeletePdf);
     public async Task ValidateStored(OrderFileRecord file)
     {
         try { if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || !PdfFormat.IsPdf(await storage.ReadPdf(file.ObjectKey), PrivateDocumentFormat.MaxBytes)) throw InvalidPdf(); }

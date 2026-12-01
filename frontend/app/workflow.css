@@ -1,11 +1,9 @@
 /* Active links follow the actual route, including its nested pages. */
-.nav a[aria-current="page"], .admin-nav a[aria-current="page"],
-.header-actions a[aria-current="page"], .admin-nav a:hover {
+.nav a[aria-current="page"], .header-actions a[aria-current="page"] {
   color: var(--orange); background: transparent; box-shadow: none;
 }
-.admin-nav {color: var(--ink); background: var(--paper); border-radius: .5rem;}
 .header-actions .button[aria-current="page"] {border-color: transparent;}
-.nav a:hover, .admin-nav a:hover, .customer-header-link:hover {text-decoration: underline; text-underline-offset: .24em;}
+.nav a:hover, .customer-header-link:hover {text-decoration: underline; text-underline-offset: .24em;}
 .tariff-actions {display:flex; flex-wrap:wrap; gap:.75rem;}
 :where(nav, .panel, .ticket-thread, .editor-wrap) :is(a,button,summary,input,textarea,select):focus-visible {
   outline:3px solid #176479; outline-offset:3px;

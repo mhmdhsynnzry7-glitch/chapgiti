@@ -9,7 +9,11 @@ import type { AdminOrderDetailData } from "@/components/admin-order-detail";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "پنل مدیریت چاپخانه", robots: { index: false, follow: false } };
 type AdminIdentity = { userId: string; email: string; displayName: string; legacy: boolean };
-export default async function Page({ params }: { params: Promise<{ section?: string[] }> }) {
+type PageProps = {
+  params: Promise<{ section?: string[] }>;
+  searchParams: Promise<Record<string,string | string[] | undefined>>;
+};
+export default async function Page({ params, searchParams }: PageProps) {
   const { section = [] } = await params;
   const destination = "/admin" + (section.length ? "/" + section.map(encodeURIComponent).join("/") : "");
   let user: AdminIdentity;
@@ -18,7 +22,14 @@ export default async function Page({ params }: { params: Promise<{ section?: str
     if (!(error instanceof BackendError)) throw error;
     if (error.status === 401) {
       const route = (await cookies()).has("giti_admin_refresh") ? "/admin/session-renew" : "/admin/login";
-      redirect(route + "?next=" + encodeURIComponent(destination));
+      const filters = new URLSearchParams();
+      const query = await searchParams;
+      for (const key of ["q","status","service","attention","page","pageSize","oldestFirst"]) {
+        const value = query[key];
+        if (typeof value === "string" && value) filters.set(key,value);
+      }
+      const next = destination + (filters.size ? "?" + filters : "");
+      redirect(route + "?next=" + encodeURIComponent(next));
     }
     throw error;
   }

@@ -85,6 +85,9 @@ internal sealed class TicketRepository(SqlStore db) : ITicketRepository
                       select new TicketFile(attachment.Id, attachment.MessageId, attachment.Name, attachment.Mime, attachment.Size, attachment.Position, attachment.Digest)).ToListAsync();
     }
 
+    public async Task<bool> TicketFileReferenced(string fileId) =>
+        await db.One("SELECT id FROM dbo.Ticket_Attachments WITH (READCOMMITTEDLOCK) WHERE id=@p0", fileId) != null;
+
     public async Task AddFile(TicketFile file) => await db.Insert(new TicketAttachment {
         Id=file.Id, MessageId=file.MessageId, Name=file.Name, Mime=file.Mime, Size=file.Size, Position=file.Position, Digest=file.Digest
     });

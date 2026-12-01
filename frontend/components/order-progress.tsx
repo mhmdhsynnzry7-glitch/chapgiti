@@ -23,7 +23,7 @@ export default function OrderProgress({status, accepted = false, binding = true,
 }) {
   const steps = [
     ["new","درخواست ثبت شد"], ["review","بررسی سفارش"], ["price","قیمت و تأیید مشتری"],
-    ["terms","شرایط نهایی چاپ و تحویل"], ["final","تأیید نهایی مشتری"], ["printing","در صف / حال چاپ"],
+    ["terms","شرایط نهایی چاپ و تحویل"], ["final","تأیید نهایی مشتری"], ["printing","در حال چاپ"],
     ...(binding || status === "binding" ? [["binding","صحافی"]] : []),
     ["ready","آماده تحویل"], ["completed","تکمیل‌شده"],
   ];

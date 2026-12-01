@@ -52,9 +52,11 @@ export async function workflowModernizationChecks({page, browser, base, check, c
       const probe=document.createElement("span"); probe.style.color="var(--orange)"; el.append(probe);
       const brand=getComputedStyle(probe).color; probe.remove();
       const style=getComputedStyle(el), icon=el.querySelector("svg");
+      if (el.closest(".admin-nav")) return style.backgroundColor==="rgb(29, 67, 81)" &&
+          style.color==="rgb(255, 255, 255)" && getComputedStyle(el,"::before").width==="3px";
       return style.color===brand && style.backgroundColor==="rgba(0, 0, 0, 0)" && style.boxShadow==="none" && (!icon || getComputedStyle(icon).color===brand);
     });
-    check(styled, href+" active navigation uses only brand foreground");
+    check(styled, href+" uses the active navigation treatment for its surface");
   }
   try {
     await publicPage.goto(base+"/calculator");
@@ -71,7 +73,8 @@ export async function workflowModernizationChecks({page, browser, base, check, c
       }
     }
     await page.goto(base+"/admin/settings");await page.getByRole("button",{name:"تعرفه‌های چاپ",exact:true}).click();
-    check(await page.locator('.admin-tabs [aria-pressed="true"]').evaluate(el=>getComputedStyle(el).backgroundColor==="rgba(0, 0, 0, 0)"), "active tariff tab has no filled background");
+    const tariffTab = page.getByRole("button",{name:"تعرفه‌های چاپ",exact:true});
+    check(await tariffTab.getAttribute("aria-pressed") === "true" && await tariffTab.evaluate(el=>getComputedStyle(el).backgroundColor === "rgb(255, 255, 255)" && getComputedStyle(el).color !== getComputedStyle(el.parentElement).color), "active tariff tab exposes its selected state and the V2 visual treatment");
     const selector=page.getByLabel("انتخاب قطع کتاب",{exact:true});
     async function chooseCut(name) {
       await selector.click();
@@ -166,8 +169,10 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     const activeOrder=adminMenu.locator('a[aria-current="page"][href="/admin/orders"]');
     await activeOrder.waitFor({state:"visible"});
     await checkCurrent(page,".admin-nav","/admin/orders");
+    await page.getByRole("tab",{name:"تاریخچه",exact:true}).click();
     await page.locator(".timeline").getByText(/ثبت‌کننده مشخص نیست/).first().waitFor();
     check(true,"an order history event with no recorded author renders without breaking the admin detail");
+    await page.getByRole("tab",{name:"مشخصات",exact:true}).click();
     await page.getByText("ثبت نشده / ثبت نشده",{exact:true}).waitFor();
     check(true,"an incomplete historical specification displays its missing page and copy counts without inventing values");
     check(await adminMenu.locator('[aria-current="page"]').count()===1,"administrator detail highlights only the order parent");
@@ -179,7 +184,7 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     await rowAction.click();
     await page.waitForURL(url=>url.pathname.startsWith("/admin/orders/") && url.searchParams.get("pageSize")==="10");
     const selected=page.url();
-    await page.reload(); await page.locator(".timeline").waitFor();
+    await page.reload(); await page.getByRole("tab",{name:"مشخصات",exact:true}).waitFor();
     await page.goBack(); await page.waitForURL(base+filtered);
     await page.goForward(); await page.waitForURL(selected);
     check(true,"orders sidebar, selection, refresh, Back and Forward preserve list filters");

@@ -100,7 +100,7 @@ export default function ManagementTable({
       aria-label={title}
       aria-busy={busy}
     >
-      <div className={styles.toolbar} role="toolbar" aria-label={"ابزار " + title}>
+      {(!remote || refresh) && <div className={styles.toolbar} role="toolbar" aria-label={"ابزار " + title}>
         {!remote && (
           <>
             <label>
@@ -145,7 +145,7 @@ export default function ManagementTable({
             <RotateCw size={16} />
           </button>
         )}
-      </div>
+      </div>}
       <div
         className={styles.scroll}
         tabIndex={0}

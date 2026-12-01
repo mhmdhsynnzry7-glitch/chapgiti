@@ -16,6 +16,7 @@ public interface ITicketRepository
     Task<int> MarkMessagesRead(string ticket, string actor, string throughId);
     Task<bool> SupportsAttachments();
     Task<List<TicketFile>> TicketFiles(string ticketId, string? messageId = null, string? fileId = null);
+    Task<bool> TicketFileReferenced(string fileId);
     Task AddFile(TicketFile file);
     Task<int> InsertInitialMessage(string id, string message, string createdAt);
     Task<List<Dictionary<string, object?>>> ListAll();

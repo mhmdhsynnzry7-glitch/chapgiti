@@ -20,7 +20,7 @@ export async function paginationChecks({page,base,check,control}) {
     check(await pager().getByRole('button',{name:'صفحه قبل',exact:true}).isDisabled(),url+' disables Previous on its first page');
     const actual=[];let current=1;
     while(true) {
-      const values=await page.locator(selector).evaluateAll((nodes,attribute)=>nodes.map(node=>attribute?node.getAttribute(attribute).split('/').at(-1):node.textContent.trim()),attribute);
+      const values=await page.locator(selector).evaluateAll((nodes,attribute)=>nodes.map(node=>attribute?new URL(node.getAttribute(attribute), location.href).pathname.split('/').at(-1):node.textContent.trim()),attribute);
       actual.push(...(field==="code" || field==="phone" ? values.map(normalizeDigits) : values));
       if(await pager().getByRole('button',{name:'صفحه بعد',exact:true}).isDisabled())break;
       await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(++current);assert.ok(current<20);
@@ -31,7 +31,7 @@ export async function paginationChecks({page,base,check,control}) {
     check(true,url+' Previous returns to the preceding page');
   }
   await walk({url:'/account/orders',api:'customer/orders',selector:'table a[href^="/account/orders/"]',field:'id',attribute:'href'});
-  await walk({url:'/admin/orders',api:'admin/orders',selector:'.admin-content table tbody tr bdi',field:'code',items:'orders'});
+  await walk({url:'/admin/orders',api:'admin/orders',selector:'.admin-content table tbody tr .table-order-title bdi',field:'code',items:'orders'});
   await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(2);
   await page.getByRole('combobox',{name:'فیلتر وضعیت',exact:true}).selectOption('new');await waitPage(1);
   check(await pager().getByRole('button',{name:'صفحه قبل',exact:true}).isDisabled(),'order status filtering resets to page one instead of leaving an empty later page');
@@ -43,7 +43,7 @@ export async function paginationChecks({page,base,check,control}) {
   await walk({url:'/admin/tickets',api:'admin/tickets',selector:'table a[href^="/admin/tickets/"]',field:'id' ,attribute:'href'});
   await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(2);
   await page.getByRole('combobox',{name:/^وضعیت گفتگو/}).selectOption('closed');await waitPage(1);
-  check(await page.getByRole('table',{name:'درخواست‌های پشتیبانی'}).getByRole('cell',{name:'بسته‌شده',exact:true}).count()>0&&await pager().getByRole('button',{name:'صفحه بعد',exact:true}).isDisabled(),'ticket status filtering cooperates with total pages and resets to the first page');
+  check(await page.getByRole('table',{name:'درخواست‌های پشتیبانی'}).locator('tbody .ticket-status').filter({hasText:'بسته‌شده'}).count()>0&&await pager().getByRole('button',{name:'صفحه بعد',exact:true}).isDisabled(),'ticket status filtering cooperates with total pages and resets to the first page');
   await page.goto(base+'/admin/activity');await waitPage(1);
   await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(2);
   await page.getByRole('combobox',{name:/^نوع فعالیت/}).selectOption('login');await waitPage(1);

@@ -21,7 +21,7 @@ export async function businessChecks({ page, base, check, control }) {
   check((await (await manual).json()).total === before + 1, "explicit order refresh retrieves the current list");
   await page.getByRole("combobox", { name: "فیلتر وضعیت", exact: true }).selectOption("");
   await page.locator(".admin-content table tbody tr").first().waitFor();
-  const firstCode = await page.locator(".admin-content table tbody tr").first().locator("bdi").innerText();
+  const firstCode = await page.locator(".admin-content table tbody tr").first().locator(".table-order-title bdi").innerText();
   await page.getByRole("textbox", { name: "جست‌وجوی سفارش", exact: true }).fill(firstCode.trim());
   await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll(".admin-content table tbody tr").length === 1 && !document.querySelector(".admin-content .loading"));

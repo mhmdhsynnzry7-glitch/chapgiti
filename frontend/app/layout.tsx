@@ -2,6 +2,7 @@ import PersianFormValidation from "@/components/persian-form-validation";
 import type { Metadata } from "next";
 import "./globals.css";
 import "./workflow.css";
+import "./design-system.css";
 export const metadata: Metadata = {
   title: {
     default: "چاپ گیتی | چاپ کتاب و خدمات انتشارات",

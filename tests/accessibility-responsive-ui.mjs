@@ -44,13 +44,14 @@ export async function accessibilityResponsiveChecks({ browser, page, base, check
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "order submission actions reflow without horizontal scrolling at 320px");
     await page.setViewportSize({ width: 1440, height: 1000 });
     const html = await (await page.request.get(base + "/admin")).text();
-    check(html.includes('<div class="metrics-grid">'), "authenticated dashboard metrics are present in server-rendered HTML");
+    const linkedMetrics = await page.evaluate(markup => new DOMParser().parseFromString(markup,"text/html").querySelectorAll(".v2-metric[href] strong").length, html);
+    check(linkedMetrics === 4, "four linked dashboard metrics are present in authenticated server-rendered HTML");
     let overviewRequests = 0;
     const countOverview = request => { if (request.url().includes('/api/admin/overview')) overviewRequests++; };
     page.on('request', countOverview);
     try {
       await page.goto(base + "/admin", { waitUntil: "domcontentloaded" });
-      await page.locator('.metrics-grid').waitFor(); await authenticatedView();
+      await page.locator('.v2-metrics').waitFor(); await authenticatedView();
       check(overviewRequests === 0, "server-rendered dashboard does not duplicate its initial overview request");
       const refresh = page.waitForResponse(response => response.url().includes('/api/admin/overview'));
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -66,7 +67,7 @@ export async function accessibilityResponsiveChecks({ browser, page, base, check
     const first = await page.evaluate(async () => (await (await fetch("/api/admin/orders?page=1")).json()).orders[0]?.id);
     assert.ok(first);
     await page.goto(base + "/admin/orders/" + first, { waitUntil: "domcontentloaded" });
-    await page.locator('.order-editor').waitFor(); await authenticatedView();
+    await page.locator('.order-workspace').waitFor(); await authenticatedView();
     await accessible(page, "admin order breakdown on a light panel");
     for (const route of ["banners"]) {
       await page.goto(base + "/admin/" + route, { waitUntil: "domcontentloaded" });

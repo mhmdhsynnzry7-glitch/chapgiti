@@ -17,5 +17,6 @@ public interface IOrderRepository
     Task<Dictionary<string, object?>?> LockOwnedOrder(string id, string code, string customerId);
     Task<Dictionary<string, object?>?> CountFiles(string orderId);
     Task<int> UpdateRequest(string id, long version, string title, string spec, string status, string updated);
+    Task<bool> OrderFileReferenced(string objectKey);
     Task<int> InsertFile(string id, string orderId, string key, string name, int size, string createdAt);
 }

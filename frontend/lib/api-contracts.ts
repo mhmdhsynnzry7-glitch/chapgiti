@@ -37,6 +37,7 @@ export type OverviewResult = {
   counts: { status: string; count: number }[];
   trend: { day: string; count: number }[];
   recent: OrderSummary[];
+  priority: { total: number; orders: OrderSummary[] };
 };
 export type OrderListResult = { orders: OrderSummary[]; total: number; page: number };
 export type CustomerSummary = {

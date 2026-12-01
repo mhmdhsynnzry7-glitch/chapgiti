@@ -1,4 +1,5 @@
 "use client";
+import SearchResultEditor from "./search-result-editor";
 import ManagementTable, { DateSort, PageSizeControl } from "./management-table";
 import Link from "next/link";
 import Image from "next/image";
@@ -345,7 +346,7 @@ function ArticleEditor({
               <label className="field full">
                 عنوان مقاله
                 <input
-                  name="title"
+                  id="article-title" name="title"
                   maxLength={180}
                   value={draft.title}
                   onChange={(e) => change({ title: e.target.value })}
@@ -387,7 +388,7 @@ function ArticleEditor({
               <label className="field full">
                 خلاصه مقاله
                 <textarea
-                  name="excerpt"
+                  id="article-excerpt" name="excerpt"
                   maxLength={400}
                   rows={3}
                   value={draft.excerpt}
@@ -491,6 +492,7 @@ function ArticleEditor({
           </section>
           <section className="panel">
             <h3>تنظیمات انتشار</h3>
+            <SearchResultEditor title={draft.title} description={draft.excerpt || draft.seoDescription} path={"/blog/" + draft.slug} titleInput="article-title" descriptionInput="article-excerpt"/>
             <label className="field">
               نام عمومی نویسنده (اختیاری)
               <input

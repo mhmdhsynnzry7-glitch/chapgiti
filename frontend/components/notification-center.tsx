@@ -155,6 +155,8 @@ function NotificationList() {
   </div>;
 }
 
+export function useNotificationRevision() { return useCenter().revision; }
+
 export function NotificationBell() {
   const center = useCenter(), titleId = useId(), [open, setOpen] = useState(false);
   const count = center.summary?.unreadCount || 0;

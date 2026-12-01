@@ -8,6 +8,13 @@ internal static class SupportFilesScenarios
 {
     public static async Task Run(Action<bool,string> check)
     {
+        var removed = new List<string>();
+        await ChapGiti.Application.Common.PrivateFileRecovery.RemoveUnreferenced(
+            ["committed", "rolled-back", "database-unavailable"],
+            key => key == "database-unavailable" ? Task.FromException<bool>(new IOException()) : Task.FromResult(key == "committed"),
+            removed.Add);
+        check(removed.SequenceEqual(["rolled-back"]), "ambiguous commit compensation keeps referenced and unverifiable private files");
+
         // Two uniform 2×2 images encoded by sharp, independent of uploaded filenames.
         var jpeg=Convert.FromBase64String("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAB//Z");
         var webp=Convert.FromBase64String("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/vz0AAA=");

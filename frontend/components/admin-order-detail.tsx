@@ -1,4 +1,5 @@
 "use client";
+import OrderDetailTabs from "./order-detail-tabs";
 import PrintingIdentifier from "@/components/printing-identifier";
 import {displayDigits} from "@/lib/persian-digits";
 import { orderServiceLabel } from "@/lib/order-requirements";
@@ -98,21 +99,39 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
   if (proposalWorkflow) actionLabels.printing = "شروع چاپ";
   return <div className="order-editor">
     {opened&&<OrderSeen orderId={id} sequence={data.viewSequence} available={data.orderViewsAvailable}/>}
-    <div className="admin-heading"><div><h2>{order.title}</h2><p>{order.customer?.trim() || displayDigits(order.phone)} · <CopyOrderCode code={order.code}/></p></div><button className="button button-outline button-sm" onClick={back}>بازگشت به سفارش‌ها</button></div>
+    <div className="admin-heading"><div><h2>{order.title}</h2><p>{order.customer?.trim() || displayDigits(order.phone)} · <CopyOrderCode code={order.code}/></p><Status value={order.status} label={statuses[order.status]}/></div><button className="button button-outline button-sm" onClick={back}>بازگشت به سفارش‌ها</button></div>
     {error && <p className="error-message" role="alert">{error}<button className="text-link" onClick={() => { setOpened(false); setRevision(value => value + 1); }}>تازه‌سازی سفارش</button></p>}
-    <div className="admin-grid"><section className="panel">
-      <div className="panel-title"><h3>مشخصات سفارش</h3><Status value={order.status} label={statuses[order.status]} /></div>
+    <div className="order-workspace">
+      <OrderDetailTabs panels={{
+        "order-spec": <><h3>مشخصات سفارش</h3>
       <dl className="order-information"><div><dt>نوع خدمت</dt><dd>{orderServiceLabel(order.service)}</dd></div><div><dt>مشتری</dt><dd>{order.customer?.trim() || displayDigits(order.phone)}</dd></div><div><dt>موبایل</dt><dd><PrintingIdentifier value={order.phone}/></dd></div><div><dt>تاریخ ثبت</dt><dd>{date(order.created_at)}</dd></div><div><dt>صفحات / تیراژ</dt><dd>{order.spec.pages == null ? "ثبت نشده" : money(order.spec.pages)} / {order.spec.quantity == null ? "ثبت نشده" : money(order.spec.quantity)}</dd></div></dl>
       <BookSpecificationSummary spec={order.spec} />
       {order.spec.customerNotes && <p>{order.spec.customerNotes}</p>}
       <p>آدرس تحویل · {order.spec.deliveryAddress || "ثبت نشده"}</p>
       <EditOrderRequest key={order.version} id={id} title={order.title} status={order.status} address={order.spec.deliveryAddress} notes={order.spec.customerNotes} version={order.version} admin onSave={()=>setRevision(v=>v+1)}/>
-      <h3 id="order-files">فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><a href={"/api/admin/files/" + file.id}>{file.name}</a>{" · "}<span>{file.name.split(".").pop()?.toUpperCase()} · {(file.created_at || file.createdAt) && date((file.created_at || file.createdAt)!)}</span>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} KB</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
       {order.spec.priceBreakdown && <section className="admin-cost-breakdown"><h3>جزئیات برآورد ثبت‌شده</h3>{Object.entries({ print: "چاپ متن هر جلد", binding: "صحافی هر جلد", cover: "جلد هر جلد", extras: "خدمات تکمیلی هر جلد", setup: "آماده‌سازی", discountAmount: "تخفیف", total: "برآورد کل" }).map(([key,label]) => {
         const value = order.spec.priceBreakdown?.[key as keyof NonNullable<typeof order.spec.priceBreakdown>];
         return typeof value === "number" ? <div className="quote-row" key={key}><span>{label}</span><b>{formatToman(value)}</b></div> : null;
       })}</section>}
-    </section><section className="panel">
+    <section className="order-support"><h3>پشتیبانی این سفارش</h3>
+      {data.conversations?.length ? <ul>{data.conversations.map(t=><li key={t.id}><a href={"/admin/tickets/"+t.id}>{t.subject}</a></li>)}</ul> : <p>هنوز گفت‌وگویی برای این سفارش ثبت نشده است.</p>}
+    </section>
+        </>,
+        "order-files": <>
+      <h3>فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><a download aria-label={"دانلود " + file.name} href={"/api/admin/files/" + file.id}><bdi dir="auto">{file.name}</bdi></a>{" · "}<span>{file.name.split(".").pop()?.toUpperCase()} · {(file.created_at || file.createdAt) && date((file.created_at || file.createdAt)!)}</span>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} کیلوبایت</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
+        </>,
+        "order-history": <>
+      <h3>تاریخچهٔ سفارش</h3><ol className="timeline">{data.events.map(event => <li key={event.id}><strong>{statuses[event.status]}</strong><p>{event.note}</p><small>{time(event.created_at)} · {eventAuthor(event.actor, order.customer?.trim() || displayDigits(order.phone))}</small></li>)}</ol>{!data.events.length && <p>رویدادی ثبت نشده است.</p>}
+        </>,
+        "order-notes": (
+    <section className="operational-notes"><h3>یادداشت اجرایی سفارش</h3><p>اختیاری و فقط قابل مشاهده برای مدیریت چاپخانه.</p>
+      {order.admin_notes && <article className="notice"><p>{order.admin_notes}</p><small>یادداشت قبلی؛ زمان و نویسندهٔ آن ثبت نشده است.</small></article>}
+      {data.internalNotes.map(item => <article className="operational-note" key={item.id}><p>{item.note}</p><small>{time(item.created_at)} · {item.actor?.includes("@") ? "مدیر چاپخانه" : "سامانه"}</small></article>)}
+      {data.notesAvailable ? <form onSubmit={saveNote}><label className="field">یادداشت جدید<textarea name="operationalNote" required maxLength={5000} value={note} onChange={event => { setNote(event.target.value); setNoteKey(""); }} /></label><button className="button" disabled={!opened || busy}>ثبت یادداشت اجرایی</button></form> : <p className="notice">ثبت تاریخچهٔ یادداشت اجرایی هنوز روی این سرور فعال نشده است. یادداشت قبلی حفظ شده است.</p>}
+    </section>
+        ),
+      }}/>
+      <section className="panel order-operation-panel">
       <h3>بررسی و اجرای سفارش</h3>{order.attention ? <ActionSummary state={order.attention}/> : <p className="notice">{nextOrderAction(order.status, correction?.state, data.finalConditions, data.quotes?.at(-1)?.state)}</p>}<dl className="order-price-totals"><div><dt>قیمت برآوردی سیستم</dt><dd>{formatToman(order.estimate)}</dd></div><div><dt>قیمت تأییدشده</dt><dd>{formatToman(order.final_price)}</dd></div></dl>
       <OrderProgress terms={data.finalConditions} binding={!order.spec.details?.printOnly} status={order.status} accepted={data.quotes?.some(q=>q.state==="accepted")}/>
       {accepted && <FinalConditions admin id={id} version={order.version} terms={data.finalConditions} amount={order.final_price} fileId={order.approved_file_id} files={data.files} reviewedFileId={reviewedFileId}
@@ -125,15 +144,7 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
       {data.productionReadiness&&!data.productionReadiness.canStart&&order.status==="confirmed" && !!data.finalConditions?.acceptedAt&&<div className="notice production-blockers"><strong>پیش‌نیازهای شروع چاپ</strong><ul>{data.productionReadiness.problems.map((p,i)=><li key={p.code+i}>{p.message}</li>)}</ul></div>}
       <div className="order-workflow-actions">{data.allowedTransitions.filter(status=>status!=="printing"||data.productionReadiness?.canStart).map(status => <button key={status} className={status === "cancelled" ? "button button-outline danger" : "button"} disabled={!opened || busy || (status==="printing"&&!!data.productionReadiness&&!data.productionReadiness.canStart&&(!canApprove||data.productionReadiness.problems.some(p=>p.code!=="FINAL_PRICE_REQUIRED")))} onClick={() => void transition(status)}>{actionLabels[status]}</button>)}</div>
       {!data.allowedTransitions.length && ["awaiting_customer_approval","completed","cancelled"].includes(order.status) && <p className="notice">{order.status === "awaiting_customer_approval" ? "منتظر تصمیم مشتری؛ شروع چاپ تا تأیید او مجاز نیست." : "این سفارش به وضعیت پایانی رسیده است."}</p>}
-      <h3>تاریخچهٔ سفارش</h3><ol className="timeline">{data.events.map(event => <li key={event.id}><strong>{statuses[event.status]}</strong><p>{event.note}</p><small>{time(event.created_at)} · {eventAuthor(event.actor, order.customer?.trim() || displayDigits(order.phone))}</small></li>)}</ol>
-    </section></div>
-    <section className="panel"><h3>پشتیبانی این سفارش</h3>
-      {data.conversations?.length ? <ul>{data.conversations.map(t=><li key={t.id}><a href={"/admin/tickets/"+t.id}>{t.subject}</a></li>)}</ul> : <p>هنوز گفت‌وگویی برای این سفارش ثبت نشده است.</p>}
-    </section>
-    <section className="panel operational-notes"><h3>یادداشت اجرایی سفارش</h3><p>اختیاری و فقط قابل مشاهده برای مدیریت چاپخانه.</p>
-      {order.admin_notes && <article className="notice"><p>{order.admin_notes}</p><small>یادداشت قبلی؛ زمان و نویسندهٔ آن ثبت نشده است.</small></article>}
-      {data.internalNotes.map(item => <article className="operational-note" key={item.id}><p>{item.note}</p><small>{time(item.created_at)} · {item.actor?.includes("@") ? "مدیر چاپخانه" : "سامانه"}</small></article>)}
-      {data.notesAvailable ? <form onSubmit={saveNote}><label className="field">یادداشت جدید<textarea name="operationalNote" required maxLength={5000} value={note} onChange={event => { setNote(event.target.value); setNoteKey(""); }} /></label><button className="button" disabled={!opened || busy}>ثبت یادداشت اجرایی</button></form> : <p className="notice">ثبت تاریخچهٔ یادداشت اجرایی هنوز روی این سرور فعال نشده است. یادداشت قبلی حفظ شده است.</p>}
-    </section>
+      </section>
+    </div>
   </div>;
 }

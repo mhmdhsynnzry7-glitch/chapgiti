@@ -240,7 +240,7 @@ public sealed class TicketService(
         }
         catch
         {
-            foreach (var fileId in written) storage.DeleteTicketFile(fileId);
+            await PrivateFileRecovery.RemoveUnreferenced(written, repository.TicketFileReferenced, storage.DeleteTicketFile);
             throw;
         }
     }
