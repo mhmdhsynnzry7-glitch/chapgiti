@@ -5,6 +5,8 @@ description: Implement or review CHAP GITI ASP.NET Core controllers, application
 
 # CHAP Backend Workflow
 
+Use the canonical checkout in the root `AGENTS.md`. At each development checkpoint, run this skill’s relevant checks, review staged files for private data, commit and push to the development branch, then verify the exact remote SHA. Production access, release packaging, deployment and merging to main require separate owner approval.
+
 1. Read repository `AGENTS.md`, backend README, architecture docs, affected C# classes, endpoint consumers, and existing tests before editing. Repository code is authoritative; this skill does not assert features are already implemented.
 2. Describe the impacted user journey, API contract, business invariant, and existing test coverage in a short plan.
 3. Preserve `.NET 10` and thin ASP.NET Core API Controllers: Application depends on Domain; Infrastructure implements Application abstractions; Domain never depends on either. Do not bypass application services from controllers or move business rules into Next.js.

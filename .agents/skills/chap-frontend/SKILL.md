@@ -5,6 +5,8 @@ description: Build or fix CHAP GITI Next.js/React customer and admin pages, Pers
 
 # CHAP Frontend Workflow
 
+Use the canonical checkout in the root `AGENTS.md`. At each development checkpoint, run this skill’s relevant checks, review staged files for private data, commit and push to the development branch, then verify the exact remote SHA. Production access, release packaging, deployment and merging to main require separate owner approval.
+
 1. Read `AGENTS.md`, target route/components, API client contracts and existing tests. Confirm current code before choosing a library or pattern.
 2. Follow Next.js App Router, React, strict TypeScript and existing UI/dialog components; maintain Persian RTL, Vazirmatn, responsive views, focus and keyboard accessibility. Reuse `app/globals.css`; Tailwind CSS 4 is installed but its utilities are not globally imported, so do not assume utility classes are active.
 3. Map all user states: initial, loading, successful, invalid input, server failure, empty data and retry. Use explicit Persian copy rather than exposing raw backend errors.

@@ -5,6 +5,8 @@ description: Plan, write and run proportional CHAP GITI unit, API integration, f
 
 # CHAP Testing Workflow
 
+Use the canonical checkout in the root `AGENTS.md`. At each development checkpoint, run this skill’s relevant checks, review staged files for private data, commit and push to the development branch, then verify the exact remote SHA. Production access, release packaging, deployment and merging to main require separate owner approval.
+
 1. Inspect `AGENTS.md`, current test framework, package scripts and affected code. **Read script bodies** before execution; never run a test/build script that triggers publish, release packaging, live SMS or operational writes.
 2. Select the smallest meaningful coverage: Domain unit tests for rules; application/controller tests for use cases, mappings and authorization; component tests for critical form interactions; E2E only for high-value customer journeys when harness is available.
 3. Test happy path plus relevant boundary/error cases. Every fixed bug receives a regression test reproducing its cause, not just asserting a displayed message vanished.

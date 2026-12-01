@@ -5,6 +5,8 @@ description: Review CHAP GITI SQL Server EF Core 10 persistence, schema, version
 
 # CHAP Database Workflow
 
+Use the canonical checkout in the root `AGENTS.md`. At each development checkpoint, run this skill’s relevant checks, review staged files for private data, commit and push to the development branch, then verify the exact remote SHA. Production access, release packaging, deployment and merging to main require separate owner approval.
+
 Normal local Development uses the existing default SQL Server instance and its single persistent `ChapGiti` catalog, including VS Code terminal startup. Protect existing data and leave retired sandboxes untouched. The 2026-11-18 owner approval covered SQL008/009 and EF baseline/catalog adoption on this local database after a verified full backup. Future schema changes require a tracked EF migration and snapshot, SQL review, the standing authorization for the verified local Development database, a verified backup and controlled manual execution. Never apply migrations at startup or run write-based integration tests against this database. Disposable test provisioning needs separate authorization. See `docs/CHAP-MAIN-DEVELOPMENT-ACTIVATION-FA.md`.
 
 1. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, migration runner, affected SQL repositories, schema and backup/deployment notes. Never assume documented schema is identical to live schema.
