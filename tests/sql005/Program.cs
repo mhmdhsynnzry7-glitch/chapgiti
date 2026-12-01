@@ -171,6 +171,9 @@ try {
     await AuditWorkflows.Run(database,host,checks,adminClient);
     checks.Check(migrations.All(f=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))==originalHashes[Path.GetFileName(f)]),"all original migration files 001–005 remain byte-for-byte unchanged");
     if(Environment.GetEnvironmentVariable("CHAP_SQL_BROWSER_AUDIT")=="true") {
+        // The API and browser phases share one loopback address in this disposable database.
+        // Start a new order-intake window for the browser's independent customer journeys.
+        await database.Write("UPDATE dbo.Rate_Limits SET expires=0 WHERE [key] LIKE 'orders:%'");
         await BrowserAudit.Run(database,host,checks);
         host.AllowIsolatedFrontend(host.Origin);
     }

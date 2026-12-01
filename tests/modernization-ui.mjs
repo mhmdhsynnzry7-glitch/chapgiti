@@ -191,7 +191,7 @@ try {
     await realtimeChecks({browser,page,base,check,control});
   } else if (notifications) {
     await login(page, adminPhone); await adminLogin(page, "/admin");
-    await notificationChecks({browser,page,base,check,control});
+    await notificationChecks({browser,page,base,check});
   } else if (requestWorkflow) {
     await login(page, adminPhone); await adminLogin(page, "/admin/orders");
     await requestToPrintChecks({browser,page,base,check,control});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 
 // Called only by the isolated memory/guarded SQL harnesses, never a configured operational host.
-export async function notificationChecks({ browser, page: admin, base, check, customerPhone = "09000000826", password = "Old.Test.Password@1",control }) {
+export async function notificationChecks({ browser, page: admin, base, check, customerPhone = "09000000826", password = "Old.Test.Password@1" }) {
   mkdirSync(".qa/notifications", { recursive: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await context.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
@@ -125,15 +125,27 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await until(() => notice(customer, "customer", id, "order.printing"), row => !!row.readAt, "read-one persists");
     await customer.reload(); await ready(customer);
     check(await center(customer).locator('[data-notification-id="' + printingNotice.id + '"].is-read').isVisible(), "read-without-opening survives refresh with a persistent read timestamp");
-    const {archiveTicketId:ticket}=await control({seedArchivedTicketFor:customerPhone});
+    const conversation = await api(customer, "POST", "tickets", {
+      idempotencyKey: crypto.randomUUID(), subject: "Browser support conversation", message: "Synthetic customer question"
+    });
+    assert.equal(conversation.status, 201);
+    const ticket = conversation.body.id;
+    const reply = await api(admin, "POST", "admin/tickets/" + ticket + "/messages", {
+      idempotencyKey: crypto.randomUUID(), message: "Synthetic administrator reply"
+    });
+    assert.equal(reply.status, 201);
     const archiveNotice=await notice(customer,"customer",ticket,"ticket.message");
     await customer.goto(base+"/account");await ready(customer);
     await center(customer).locator('[data-notification-id="'+archiveNotice.id+'"] .notification-open').click();
     assert.equal(new URL(customer.url()).pathname, "/account");
     await customer.goto(base+"/tickets/"+ticket);await customer.locator(".ticket-thread").waitFor();
     check(await customer.locator('.ticket-bubble.admin').count()===1,"prior support messages are accessible by opening the authorized thread");
-    const paginationOrder=(await submitPrintRequest(customer,base,{idempotencyKey:crypto.randomUUID(),title:"Notification pagination",spec})).body.id;
-    await api(admin,"POST","admin/orders/"+paginationOrder+"/open",{});
+    const paginationRequest = await submitPrintRequest(customer, base, {
+      idempotencyKey: crypto.randomUUID(), title: "Notification pagination", spec
+    });
+    assert.equal(paginationRequest.status, 201, "pagination order creation must succeed");
+    const paginationOrder = paginationRequest.body.id;
+    assert.equal((await api(admin, "POST", "admin/orders/" + paginationOrder + "/open", {})).status, 200);
     for(let n=0;n<21;n++){
       const state=(await api(admin,"GET","admin/orders/"+paginationOrder)).body;
       assert.equal((await api(admin,"POST","admin/orders/"+paginationOrder+"/quotes",{idempotencyKey:crypto.randomUUID(),expectedVersion:state.order.version,amountToman:100000+n,scopeText:"Synthetic quote revision",deliveryTerms:"",exclusionsText:""})).status,200);

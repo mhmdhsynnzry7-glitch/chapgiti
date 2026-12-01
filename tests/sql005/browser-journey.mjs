@@ -1,3 +1,4 @@
+import { pdfFixture, submitPrintRequest } from "../pdf-fixture.mjs";
 import { requestToPrintChecks } from "../request-to-print-ui.mjs";
 import { notificationChecks } from "../notifications-ui.mjs";
 import assert from 'node:assert/strict';
@@ -21,11 +22,20 @@ try{
  const c=await browser.newContext();await c.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());const p=await c.newPage();
  await p.goto(base+'/customer?change=1');await p.locator('input[name=phone]').fill('09100000001');await p.locator('input[name=password]').fill('Sql.Acceptance@2026');await p.locator('form').getByRole('button',{name:'ورود',exact:true}).click();await p.waitForURL('**/account');check(true,'customer password form authenticates through Next and SQL');
  async function request(method,route,body){return p.evaluate(async({method,route,body})=>{const r=await fetch('/api/'+route,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,body:await r.json()};},{method,route,body});}
- const created=await request('POST','orders',{idempotencyKey:crypto.randomUUID(),title:'SQL browser audit book',spec:{pages:120,quantity:1,size:'raghi',paper:'white',color:'bw',binding:'soft'}});check(created.status===201,'browser order request returns 201 with real SQL persistence');const orderId=created.body.id;
- const uploaded=await p.evaluate(async({id,code})=>{const r=await fetch('/api/orders/'+id+'/files',{method:'POST',headers:{'Content-Type':'application/pdf','X-Order-Code':code,'X-File-Name':'synthetic-audit.pdf'},body:'%PDF-1.4\n% isolated browser fixture\n%%EOF'});return {status:r.status,body:await r.json()};},{id:orderId,code:created.body.code});check(uploaded.status===201,'PDF bytes and metadata pass through the Next proxy into isolated storage/SQL');
+ const created=await submitPrintRequest(p,base,{idempotencyKey:crypto.randomUUID(),title:'SQL browser audit book',service:'book-printing',spec:{pages:120,quantity:1,size:'raghi',paper:'white',color:'bw',binding:'soft'}});
+ check(created.status===201,'browser order request returns 201 with real SQL persistence');
+ const orderId=created.body.id;
+ const initial=await request('GET','customer/orders/'+orderId);
+ const primary=initial.body.files.find(file=>file.name==='sample.pdf');
+ check(Boolean(primary),'consented multipart intake stores the original PDF on the order');
+ const uploaded=await p.evaluate(async({id,code,bytes})=>{
+   const r=await fetch('/api/orders/'+id+'/files',{method:'POST',headers:{'Content-Type':'application/pdf','X-Order-Code':code,'X-File-Name':'synthetic-audit.pdf'},body:new Uint8Array(bytes)});
+   return {status:r.status,body:await r.json()};
+ },{id:orderId,code:created.body.code,bytes:Array.from(pdfFixture())});
+ check(uploaded.status===201,'PDF bytes and metadata pass through the Next proxy into isolated storage/SQL');
  await p.goto(base+'/account/orders/'+orderId);await p.locator('.customer-order-details').waitFor();check((await p.locator('main').innerText()).includes('synthetic-audit.pdf'),'customer order details read the SQL file metadata');
  await p.goto(base+'/admin/login');await p.locator('input[name=password]').fill('Sql.Acceptance@2026');await p.getByRole('button',{name:'ورود به مدیریت',exact:true}).click();await p.waitForURL(url=>url.pathname==='/admin');check(true,'independent admin password form authenticates against isolated SQL');
- await p.goto(base+'/admin/orders/'+orderId);await p.getByRole('button',{name:'ارسال پیشنهاد قیمت',exact:true}).waitFor();check(true,'administrator explicit opening persists review through the real API');
+ await p.goto(base+'/admin/orders/'+orderId);await p.getByLabel('مبلغ پیشنهادی (تومان)',{exact:true}).waitFor();check(true,'administrator explicit opening persists review through the real API');
  const note=await request('POST','admin/orders/'+orderId+'/notes',{idempotencyKey:crypto.randomUUID(),note:'Synthetic browser internal note'});check(note.status===200,'administrator internal note travels through Browser/Next/API/SQL');
  const ticket=await request('POST','tickets',{idempotencyKey:crypto.randomUUID(),orderId,subject:'SQL browser order question',message:'Synthetic question from the isolated browser audit.'});check(ticket.status===201,'independent customer session can create an owned-order ticket while admin is logged in');
  await p.goto(base+'/tickets/'+ticket.body.id);await p.locator('.ticket-thread').waitFor();check((await p.locator('main').innerText()).includes('Synthetic question'),'ticket conversation is read back through real SQL joins');
@@ -35,7 +45,7 @@ try{
  await publicCleanupChecks({page:p,base,check});
  const workflow=await requestToPrintChecks({browser,page:p,base,check,customerPhone:'09100000001',password:'Sql.Acceptance@2026'});
  await notificationChecks({browser,page:p,base,check,customerPhone:'09100000001',password:'Sql.Acceptance@2026'});
- writeFileSync('.qa/full-audit/sql-browser.json',JSON.stringify({checks,failed:0,orderId,fileId:uploaded.body.id,workflowFiles:workflow.workflowFiles,database:'guarded disposable LocalDB only',realSms:false},null,2));
+ writeFileSync('.qa/full-audit/sql-browser.json',JSON.stringify({checks,failed:0,orderId,fileId:uploaded.body.id,workflowFiles:[{orderId,fileId:primary.id},...(workflow.workflowFiles||[])],database:'guarded disposable LocalDB only',realSms:false},null,2));
 }finally{
  await browser?.close();if(web.exitCode===null)await new Promise(r=>spawn('taskkill.exe',['/PID',String(web.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}).once('exit',r));output.end();
 }
