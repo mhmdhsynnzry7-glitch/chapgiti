@@ -49,8 +49,11 @@ check(!/\b(?:INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|MERGE|CREATE)\b/i.test(sql
 for(const token of ["SERVERPROPERTY('ServerName')","'ProductMajorVersion'","'EngineEdition'","compatibility_level=170","dbo.Schema_Migrations","dbo.__EFMigrationsHistory","dbo.Print_Catalog_Options","dbo.Articles","dbo.Order_Quotes","dbo.Ticket_Messages","dbo.Cut_Tariff_Versions","is_proposed","CK_CutTariff_Rates","CK_CutTariff_Version","IX_TicketMessages_Unread","OPENJSON(t.rates)"]){
   check(sqlScript.includes(token),'guard or post-migration projection present: '+token);
 }
+const v2Gate=readFileSync('deploy/sql/verify-admin-v2.sql','utf8');
+check(!/\b(?:INSERT|UPDATE|DELETE|DROP|TRUNCATE|ALTER|MERGE|CREATE)\b/i.test(v2Gate),'Admin V2 release preflight queries are read-only');
+check(readFileSync('deploy/sql/check-target.ps1','utf8').includes("'verify-admin-v2.sql'"),'verified SQL connection also runs the Admin V2 preflight');
 const deployEnv=readFileSync('deploy/iis/production.env.example','utf8');
-for(const line of ['SITE_URL=https://chapgiti.ir','DATA_DIR=C:/Giti/data','TRUST_IIS_PROXY=true','DOTNET_API_URL=http://127.0.0.1:5100','SQLSERVER_CONNECTION_STRING=','MELIPAYAMAK_CONSOLE_API_KEY=']){
+for(const line of ['SITE_URL=https://chapgiti.ir','INDEXING_ENABLED=true','DATA_DIR=C:/Giti/data','TRUST_IIS_PROXY=true','DOTNET_API_URL=http://127.0.0.1:5100','SQLSERVER_CONNECTION_STRING=','MELIPAYAMAK_CONSOLE_API_KEY=']){
   check(deployEnv.split(/\r?\n/).includes(line),'Giti production configuration template: '+line.split('=')[0]);
 }
 const previousCwd=process.cwd(),previousEnv={...process.env},tempRoot=realpathSync(tmpdir()),scratch=mkdtempSync(path.join(tempRoot,'giti-release-config-'));

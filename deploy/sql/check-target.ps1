@@ -38,6 +38,11 @@ try {
         $validate.CommandText=[IO.File]::ReadAllText((Join-Path $root 'migrations/ef/Legacy009Baseline.sql'))
         $null=$validate.ExecuteNonQuery()
     }
+    $v2=$conn.CreateCommand()
+    $v2.CommandText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'verify-admin-v2.sql'))
+    $null=$v2.Parameters.Add('@after',[Data.SqlDbType]::Bit)
+    $v2.Parameters['@after'].Value=($Phase -eq 'After')
+    $null=$v2.ExecuteNonQuery()
     Write-Output ('Pending SQL: '+ (($legacy | Select-Object -Skip $sqlRows.Count | ForEach-Object name) -join ', '))
     Write-Output ('Pending EF: '+ (($ef | Select-Object -Skip $efRows.Count) -join ', '))
     if ($Phase -eq 'After') {

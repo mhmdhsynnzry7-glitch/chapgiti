@@ -36,7 +36,7 @@ export async function orderRevisionChecks({page:admin,base,check,control}) {
   try {
     const settings=await api(admin,"GET","admin/settings");
     await customer.goto(base+"/order");await customer.locator("input[name=title]").fill("آزمون اصلاحیه و فایل خصوصی");
-    const initialInput=customer.getByLabel(/فایل متن و جلد را انتخاب کنید/);
+    const initialInput=customer.getByLabel("فایل‌های درخواست چاپ",{exact:true});
     check((await initialInput.getAttribute("accept")).includes(".docx") && await customer.getByText("فایل‌های درخواست چاپ",{exact:true}).isVisible(),"book intake offers required PDF or Word before submission");
     let creations=0;const countCreate=r=>{if(r.url().endsWith("/api/orders")&&r.method()==="POST")creations++;};customer.on("request",countCreate);
     await customer.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();

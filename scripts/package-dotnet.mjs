@@ -53,9 +53,10 @@ try {
     for(const name of names) copy(dir+"/"+name);
   copy("deploy/iis/production.env.example",".env.example");
   copy("deploy/sql/acceptance-2025.sql");
+  copy("deploy/sql/verify-admin-v2.sql");
   copy("deploy/sql/check-target.ps1");
   for(const name of embedded) copy("backend/ChapGiti.Infrastructure/Persistence/Ef/"+name,"migrations/ef/"+name);
-  writeFileSync(path.join(stage,"README.md"),"# چاپ گیتی\n\n[نصب دستی ویندوز](docs/WINDOWS-SERVER-INSTALL-FA.md) · [پذیرش SQL Server و migration](docs/DATABASE-MIGRATION-FA.md)\n");
+  writeFileSync(path.join(stage,"README.md"),"# چاپ گیتی\n\n[ارتقای مدیریت نسخهٔ ۲](docs/ADMIN-V2-UPGRADE-FA.md) · [نصب دستی ویندوز](docs/WINDOWS-SERVER-INSTALL-FA.md) · [پذیرش SQL Server و migration](docs/DATABASE-MIGRATION-FA.md)\n");
   write("package.json",{name:"chap-giti-windows-release",private:true,type:"module",engines:{node:">=24.15.0 <25"},scripts:{
     start:"node scripts/start-node.mjs","verify:release":"node scripts/verify-release.mjs","db:setup":"node scripts/db-setup.mjs","admin:setup":"node scripts/admin-setup.mjs"}});
   const compiled=inspectCompiled(path.join(stage,"backend/publish/ChapGiti.Api.exe"));

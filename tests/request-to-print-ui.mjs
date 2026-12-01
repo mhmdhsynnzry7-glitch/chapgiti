@@ -71,7 +71,7 @@ export async function requestToPrintChecks({browser,page,base,check,control,cust
     await customer.locator('input[name=title]').fill('درخواست آزمایشی گردش پیشنهاد');
     await customer.getByRole('complementary').getByText(formatToman(estimate.total),{exact:true}).waitFor();
     check(await customer.getByRole('complementary').getByText(formatToman(estimate.total),{exact:true}).isVisible(),'technical specification survives authentication and retains the exact estimate');
-    await customer.getByLabel(/فایل متن و جلد را انتخاب کنید/).setInputFiles({name:"primary.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
+    await customer.getByLabel("فایل‌های درخواست چاپ",{exact:true}).setInputFiles({name:"primary.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
     await customer.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();
     const creating=customer.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='POST');
     await customer.getByRole('button',{name:'ارسال درخواست چاپ',exact:true}).click();const created=await creating;assert.equal(created.status(),201);const receipt=await created.json(),id=receipt.id;

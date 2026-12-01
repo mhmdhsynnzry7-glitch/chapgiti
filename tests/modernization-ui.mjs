@@ -165,7 +165,7 @@ try {
   if(process.argv.includes("--admin-v2")) {
     await login(page,adminPhone); await adminLogin(page,"/admin");
     const {adminV2Checks}=await import("./admin-v2-ui.mjs");
-    await adminV2Checks({page,browser,base,check,control});
+    await adminV2Checks({page,browser,base,apiOrigin,check,control});
   } else if(process.argv.includes("--order-management")) {
     await login(page,adminPhone);
     const {orderManagementChecks}=await import("./order-management-ui.mjs");

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { uploadHttpBoundaries } from "./upload-http-boundaries.mjs";
 import { normalizeDigits } from "../frontend/lib/persian-digits.ts";
 
-export async function adminV2Checks({ page, browser, base, check, control }) {
+export async function adminV2Checks({ page, browser, base, apiOrigin, check, control }) {
   const out = process.env.CHAP_BROWSER_EVIDENCE || ".qa/admin-v2-browser";
   await mkdir(out, { recursive:true });
   await control({seedOrdersFor:"09000000826",orderCount:25,seedTicketsFor:"09000000826",ticketCount:25});
@@ -40,9 +41,13 @@ export async function adminV2Checks({ page, browser, base, check, control }) {
   await first.getByRole("button").click();
   await page.getByRole("tab",{name:"فایل‌ها",exact:true}).click();
   await page.locator("#order-files:not([hidden])").waitFor();
-  await page.reload();await page.locator("#order-files:not([hidden])").waitFor();
-  await page.getByRole("tab",{name:"فایل‌ها",exact:true}).focus();await page.keyboard.press("ArrowLeft");
-  check(await page.getByRole("tab",{name:"تاریخچه",exact:true}).getAttribute("aria-selected") === "true", "RTL keyboard and hash navigation preserve the active order panel on refresh");
+  await page.reload();
+  const selectedFiles=page.getByRole("tab",{name:"فایل‌ها",exact:true,selected:true});
+  await selectedFiles.waitFor();
+  await page.locator("#order-files:not([hidden])").waitFor();
+  await selectedFiles.press("ArrowLeft");
+  await page.getByRole("tab",{name:"تاریخچه",exact:true,selected:true}).waitFor();
+  check(new URL(page.url()).hash === "#order-history" && await page.locator("#order-history:not([hidden])").isVisible(), "RTL keyboard and hash navigation preserve the active order panel on refresh");
   await page.getByRole("button",{name:"بازگشت به سفارش‌ها",exact:true}).click();
   await page.waitForURL(filtered);
   await page.setViewportSize({width:390,height:844});
@@ -94,6 +99,7 @@ export async function adminV2Checks({ page, browser, base, check, control }) {
   await page.waitForURL(url => /^\/tickets\/[0-9a-f-]{36}$/i.test(url.pathname));
   const persisted = await api(new URL(page.url()).pathname.slice(1));
   check(persisted.messages[0].attachments.length===3 && persisted.messages[0].attachments.every(file=>file.size===50*1024*1024),"Chrome submits three 50 MiB files through the real Next proxy into one initial support message");
+  await uploadHttpBoundaries({page,base,apiOrigin,check});
   const rejected = await page.request.post(base + "/api/tickets/attachments", {
     headers:{Origin:base},
     multipart:{subject:"آزمون نوع پیوست", message:"آزمون رد نوع پیوست نامعتبر", idempotencyKey:crypto.randomUUID(),

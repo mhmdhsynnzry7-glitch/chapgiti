@@ -155,7 +155,7 @@ try {
     const f=path.join(stage,name),original=readFileSync(f);rmSync(f);
     assert.throws(()=>checkLayout(stage,manifest),/Required release file/); checks++; put(name,original);
   }
-  for(const [dir,names] of [["scripts",scripts],["deploy/iis",iis],["docs",guides],["deploy/sql",["acceptance-2025.sql","check-target.ps1"]]])
+  for(const [dir,names] of [["scripts",scripts],["deploy/iis",iis],["docs",guides],["deploy/sql",["acceptance-2025.sql","verify-admin-v2.sql","check-target.ps1"]]])
     for(const name of names) check(!!requireFile(".",dir+"/"+name),"manual release source exists: "+name);
   const native=path.join(stage,"frontend/node_modules/@img/sharp-win32-x64/lib/libvips-42.dll");
   rmSync(native);assert.throws(()=>checkLayout(stage,manifest),/native Windows/);checks++;writeFileSync(native,"native fixture");
