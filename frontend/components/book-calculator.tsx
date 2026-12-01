@@ -1,4 +1,6 @@
 "use client";
+import { displayDigits } from "@/lib/persian-digits";
+
 import { formatToman } from "@/lib/money";
 import { sessionFetch } from "@/lib/session-client";
 import Link from "next/link";
@@ -100,7 +102,7 @@ function CalculatorFields({ customer }: CalculatorProps) {
           <span>
             <UserRound size={19} />
             {customer.firstName} {customer.lastName}
-            <small dir="ltr">{customer.phone}</small>
+            <small dir="ltr">{displayDigits(customer.phone)}</small>
           </span>
           <Link prefetch={false} href="/customer/profile?next=/calculator">
             ویرایش مشخصات
@@ -174,21 +176,10 @@ function CalculatorFields({ customer }: CalculatorProps) {
                 <dl className="price-summary">
                   <div><dt>قطع کتاب</dt><dd>{options.bookSizes[spec.size]?.label}</dd></div>
                   <div><dt>تیراژ</dt><dd>{money(spec.quantity)} جلد</dd></div>
-                  <div>
-                    <dt>خدمات تکمیلی هر جلد</dt>
-                    <dd>
-                      {formatToman(result.extras)}
-                      {!!spec.details?.extras.length && (
-                        <small className="estimate-extras">
-                          {spec.details.extras.map(key => options.finishingServices[key]?.label).filter(Boolean).join("، ")}
-                        </small>
-                      )}
-                    </dd>
-                  </div>
                   <div><dt>قیمت هر جلد قبل از تخفیف</dt><dd>{formatToman(result.unitBeforeDiscount)}</dd></div>
-                  <div><dt>جمع مبلغ مشمول تخفیف</dt><dd>{formatToman(result.subtotal)}</dd></div>
-                  <div><dt>تخفیف تیراژ</dt><dd>{result.discountPercent ? result.discountPercent.toLocaleString("fa-IR")+"٪" : "بدون تخفیف"}</dd></div>
                   <div><dt>قیمت هر جلد بعد از تخفیف</dt><dd>{formatToman(result.unit)}</dd></div>
+                  <div><dt>تخفیف تیراژ</dt><dd>{result.discountPercent.toLocaleString("fa-IR")+"٪"}</dd></div>
+                  <div><dt>جمع مبلغ مشمول تخفیف</dt><dd>{formatToman(result.subtotal)}</dd></div>
                   <div><dt>مبلغ نهایی</dt><dd><strong>{formatToman(result.total)}</strong></dd></div>
                 </dl>
                 <div className="spine-estimate">

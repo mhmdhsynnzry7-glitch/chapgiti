@@ -85,7 +85,7 @@ export async function requestToPrintChecks({browser,page,base,check,control,cust
     let detail=(await api(customer,'GET','customer/orders/'+id)).body;
     check(detail.order.final_price===null&&detail.order.status==='awaiting_customer_approval','UAT-05 sending a proposal leaves final price unapproved and printing blocked');
     await customer.goto(base+'/account/orders/'+id);await customer.getByRole('button',{name:'تأیید قیمت',exact:true}).waitFor();
-    check((await customer.locator('.order-quote:visible').innerText()).includes('200,000')&&(await customer.locator('.order-quote:visible').innerText()).includes('هزینه ارسال'),'UAT-07 customer sees revision, grouped toman, scope, delivery and exclusions');
+    check((await customer.locator('.order-quote:visible').innerText()).includes('۲۰۰٬۰۰۰')&&(await customer.locator('.order-quote:visible').innerText()).includes('هزینه ارسال'),'UAT-07 customer sees revision, grouped toman, scope, delivery and exclusions');
     // A support discussion must not accept/revise a proposal implicitly.
     const discussion=await api(customer,'POST','tickets',{idempotencyKey:crypto.randomUUID(),orderId:id,subject:'سؤال درباره پیشنهاد',message:'پرسش آزمایشی درباره شرایط پیشنهاد چاپخانه.'});
     check(discussion.status===201 && (await api(customer,'GET','customer/orders/'+id)).body.order.status==='awaiting_customer_approval','ordinary quote discussion leaves proposal and production states unchanged');
@@ -149,7 +149,7 @@ export async function requestToPrintChecks({browser,page,base,check,control,cust
     await customer.getByRole('row').filter({hasText:'درخواست آزمایشی گردش پیشنهاد'}).getByRole('link',{name:'مشاهده جزئیات'}).waitFor();
     check(await customer.locator('input[name=phone],input[name=code]').count()===0,'UAT-15 account tracking and grouping never ask for mobile/tracking code again');
     async function newRequest(only=false) {
-      const spec=structuredClone(detail.specification);delete spec.customerNotes;if(only)spec.details.printOnly=true;
+      const spec=structuredClone(detail.specification);for(const key of ['customerNotes','requestRevision','manualEstimate','deliveryAddress'])delete spec[key];if(only)spec.details.printOnly=true;
       const created=await submitPrintRequest(customer,base,{idempotencyKey:crypto.randomUUID(),title:only?'درخواست فقط چاپ آزمایشی':'درخواست تکمیلی آزمایشی',spec});assert.equal(created.status,201);
       await page.goto(base+'/admin/orders/'+created.body.id);await page.getByLabel('مبلغ پیشنهادی (تومان)',{exact:true}).waitFor();return created.body.id;
     }

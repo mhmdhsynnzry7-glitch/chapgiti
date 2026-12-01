@@ -80,7 +80,7 @@ internal static class OrderWorkflowAcceptance
                 // Measure the actual limit in its own fixture window, independently of the number of earlier business checks.
                 await database.Write("UPDATE dbo.Rate_Limits SET expires=0 WHERE [key] LIKE 'orders:%'");
                 for(var attempt=0;attempt<12;attempt++)
-                    await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation(),400,"ORDER_PDF_REQUIRED");
+                    await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation(),400,"ORDER_FILE_COUNT");
                 await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation(),429);
                 checks.Check(true,"real SQL intake rate limit remains enabled after twelve synthetic requests");
                 // Separate fixture batches must not share a 15-minute synthetic intake window.

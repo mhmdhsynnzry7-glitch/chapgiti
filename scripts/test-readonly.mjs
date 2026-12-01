@@ -7,14 +7,15 @@ import {freePort} from "./sql-test-fixture.mjs";
 
 if(!process.argv.includes('--authorize-configured-database-readonly'))
   throw new Error('Configured database access is disabled without explicit --authorize-configured-database-readonly authorization. Use isolated memory/SQL acceptance instead.');
-const env=environment(false);
-await cli(["--check"],env);
+const development=process.argv.includes('--development-source');
+const env=environment(development);
+await cli(["--check"],env,{development});
 console.log("PASS existing configured database and administrator are accessible; no migration or provisioning was run.");
 
 const base="http://127.0.0.1:"+await freePort();
 mkdirSync(".qa",{recursive:true});
 const log=createWriteStream(path.resolve(".qa/readonly-database-check.log"));
-const backend=command(false);
+const backend=command(development);
 const server=spawn(backend.file,backend.args,{
   env:{...env,ASPNETCORE_URLS:base},
   stdio:["ignore","pipe","pipe"],windowsHide:true

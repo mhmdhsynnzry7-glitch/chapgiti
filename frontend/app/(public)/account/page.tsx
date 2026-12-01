@@ -1,3 +1,4 @@
+import PrintingIdentifier from "@/components/printing-identifier";
 import { NavigationBadge } from "@/components/notification-center";
 import Link from "next/link";
 import { customerFullName, requireCustomerProfile } from "@/lib/customer";
@@ -18,7 +19,7 @@ export default async function Page() {
     </div>
     <div className="account-content-grid">
       <section className="panel"><div className="panel-title"><h2>مشخصات من</h2><UserRound size={20}/></div>
-        <p>{fullName}</p><p dir="ltr" className="account-phone">{customer.phone}</p>
+        <p>{fullName}</p><p dir="ltr" className="account-phone"><PrintingIdentifier value={customer.phone}/></p>
         <Link prefetch={false} className="text-link" href="/customer/profile?next=/account">ویرایش مشخصات ↖</Link>
       </section>
       <CustomerOrders />

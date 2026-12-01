@@ -1,12 +1,14 @@
 "use client";
+import {displayDigits,normalizeDigits} from "@/lib/persian-digits";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { formatToman } from "@/lib/money";
-import { sessionFetch } from "@/lib/session-client";
+import { useApiResource } from "@/hooks/use-api-resource";
+import FilePicker, {validateSelection} from "./ticket-attachments";
+import type { ServiceFilePolicy } from "@/lib/order-requirements";
 import Link from "next/link";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
   ArrowUpLeft,
-  Upload,
   FileCheck,
   CheckCircle2,
   Search,
@@ -117,8 +119,9 @@ export function OrderForm(props: Parameters<typeof OrderFormFields>[0]) {
   );
 }
 function OrderFormFields({
-  initialSpec = defaultSpec,
+  initialSpec = defaultSpec, initialService = "book-printing",
 }: {
+  initialService?: string;
   initialSpec?: PrintSpec;
   initialOverrides?: Partial<PrintSpec>;
   restoreDraft?: boolean;
@@ -138,54 +141,27 @@ function OrderFormFields({
   const [result, setResult] = useState<OrderReceipt | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [uploaded, setUploaded] = useState<string[]>([]);
-  const [uploadError, setUploadError] = useState("");
-  const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [service, setService] = useState("book-printing");
+  const [service, setService] = useState(initialService);
+  const policies = useApiResource<Record<string,ServiceFilePolicy>>("orders/file-policies",true);
+  const policy=policies.data?.[service];
+  const selectionError = policy ? validateSelection(files, {count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions},policy.minimumFiles) : "قوانین فایل در حال دریافت است.";
+  const sending = useRef(false);
   const [title, setTitle] = useState("");
-  const fileSelection = useRef(0);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
-  async function upload(order: OrderReceipt, list: File[]) {
-    setUploading(true);
-    setUploadError("");
-    let count = 0;
-    for (const file of list) {
-      try {
-        const res = await sessionFetch("/api/orders/" + order.id + "/files", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/pdf",
-            "x-order-code": order.code,
-            "x-file-name": encodeURIComponent(file.name),
-          },
-          body: file,
-        });
-        const data: { error?: string } = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        setUploaded((prev) => [...prev, file.name]);
-        count++;
-      } catch (e) {
-        setUploadError((e as Error).message);
-        break;
-      }
-    }
-    setFiles(list.slice(count));
-    setUploading(false);
-  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending) return;
+    if (sending.current) return;
+    sending.current = true;
     setPending(true);
     setError("");
     const f = new FormData(e.currentTarget);
     try {
-      if (!files.length)
-        throw new Error(
-          "برای ثبت این خدمت ابتدا فایل PDF معتبر را انتخاب کنید.",
-        );
+      if (selectionError) throw new Error(selectionError);
       const payload = {
         termsAccepted,
+        deliveryAddress: f.get("deliveryAddress") || "",
         title: f.get("title"),
         notes: f.get("notes") || "",
         service: f.get("service"),
@@ -193,24 +169,19 @@ function OrderFormFields({
         idempotencyKey: (requestKey.current ??= createRequestId()),
       };
       const multipart = new FormData();
-      if (files[0]) {
-        multipart.set("payload", JSON.stringify(payload));
-        multipart.set("file", files[0]);
-      }
-      const data = await api<OrderReceipt>("orders", {
-        method: "POST",
-        body: files[0] ? multipart : JSON.stringify(payload),
-      });
+      multipart.set("payload", JSON.stringify(payload));
+      for(const file of files) multipart.append("file",file);
+      const data = await api<OrderReceipt>("orders", {method:"POST",body:multipart});
       setResult(data);
       try {
         clearRequestSpec(sessionStorage);
       } catch {}
-      if (files[0]) setUploaded([files[0].name]);
-      if (files.length > 1) await upload(data, files.slice(1));
-      else setFiles([]);
+      setUploaded(files.map(file=>file.name));
+      setFiles([]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      sending.current = false;
       setPending(false);
     }
   }
@@ -226,7 +197,7 @@ function OrderFormFields({
             درخواست برای بررسی چاپخانه ارسال شد. پیشنهاد قیمت را در حساب خود
             می‌بینید؛ تا تأیید شما چاپ شروع نمی‌شود.
           </p>
-          <code className="tracking-code">{result.code}</code>
+          <code className="tracking-code">{displayDigits(result.code)}</code>
           <div className="form-actions">
             <button
               className="button button-outline"
@@ -254,12 +225,9 @@ function OrderFormFields({
             </Link>
           </div>
           <div className="notice">
-            برآورد سفارش: {formatToman(result.estimate)} · در انتظار بررسی
+            برآورد سفارش: {result.estimate==null ? "نیازمند اعلام قیمت چاپخانه" : formatToman(result.estimate)} · در انتظار بررسی
             کارشناس
           </div>
-          {uploading && (
-            <p role="status">در حال بارگذاری فایل‌ها؛ لطفاً صفحه را نبندید.</p>
-          )}
           {uploaded.map((name, i) => (
             <div className="file-row" key={i}>
               <FileCheck size={18} />
@@ -267,21 +235,6 @@ function OrderFormFields({
               <span>بارگذاری شد</span>
             </div>
           ))}
-          {uploadError && (
-            <div className="error-message" role="alert">
-              {uploadError}
-              <br />
-              سفارش ثبت شده؛ برای ارسال مجدد فایل از دکمه زیر استفاده کنید.
-            </div>
-          )}
-          {!uploading && files.length > 0 && (
-            <button
-              className="button button-outline"
-              onClick={() => upload(result, files)}
-            >
-              تلاش مجدد برای فایل‌های باقی‌مانده
-            </button>
-          )}
         </section>
         <aside className="help-card">
           <h3>قدم بعدی چیست؟</h3>
@@ -298,7 +251,7 @@ function OrderFormFields({
       </div>
     );
   return (
-    <form onSubmit={submit} className="calculator-layout">
+    <form onSubmit={submit} onChange={() => {if(!sending.current) requestKey.current=null;}} aria-busy={pending} className="calculator-layout">
       <div className="panel">
         <div className="panel-title">
           <h2>درخواست چاپ و نشر</h2>
@@ -314,7 +267,7 @@ function OrderFormFields({
         <div className="form-section-label"><span>۲</span> مشخصات درخواست</div>
         <div className="form-grid" style={{ marginBottom: 20 }}>
           <label className="field">
-            عنوان کتاب یا پروژه
+            {service==="booklet-printing" ? "عنوان جزوه" : "عنوان کتاب یا پروژه"}
             <input
               name="title"
               value={title}
@@ -335,13 +288,14 @@ function OrderFormFields({
                 requestKey.current = null;
               }}
             >
-              {Object.entries(orderServices).map(([id, label]) => (
+              {Object.entries(policies.data ? Object.fromEntries(Object.entries(policies.data).map(([id,p])=>[id,p.label])) : orderServices).map(([id, label]) => (
                 <option key={id} value={id}>
                   {label}
                 </option>
               ))}
             </select>
           </label>
+          <label className="field full">آدرس تحویل (اختیاری)<textarea name="deliveryAddress" maxLength={1000} rows={2} placeholder="برای تحویل حضوری می‌توانید این قسمت را خالی بگذارید." /></label>
         </div>
         <hr className="form-divider" />
         <details className="optional-order-notes"><summary>توضیحات سفارش (اختیاری)</summary>
@@ -358,36 +312,11 @@ function OrderFormFields({
         </details>
         <hr className="form-divider" />
         <div className="form-section-label">
-          <span>۳</span> فایل PDF کتاب (الزامی)
+          <span>۳</span> فایل‌های درخواست
         </div>
-        <label className="upload-box">
-          <Upload size={27} />
-          <b>فایل متن و جلد را انتخاب کنید</b>
-          <p>فقط PDF · حداکثر ۱۵ مگابایت برای هر فایل · حداکثر ۵ فایل</p>
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            multiple
-            required
-            onChange={async (event) => {
-              const input = event.currentTarget, selection = ++fileSelection.current;
-              const list = Array.from(input.files || []);
-              setFiles([]); setError("");
-              try {
-                if (list.length > 5 || list.some(f => f.size > 15 * 1024 * 1024 || !/\.pdf$/i.test(f.name)))
-                  throw new Error("حداکثر ۵ فایل PDF و هر فایل حداکثر ۱۵ مگابایت مجاز است.");
-                for (const file of list) {
-                  const [header, tail] = await Promise.all([file.slice(0,8).text(), file.slice(-1024).text()]);
-                  if (!header.startsWith("%PDF-") || !tail.includes("%%EOF"))
-                    throw new Error("محتوای فایل PDF معتبر نیست.");
-                }
-                if (selection === fileSelection.current) setFiles(list);
-              } catch (error) {
-                if (selection === fileSelection.current) { input.value="";setError(error instanceof Error ? error.message : "خواندن فایل انجام نشد."); }
-              }
-            }}
-          />
-        </label>
+        {policy && <p>{service==="book-printing"||service==="booklet-printing" ? "یک تا سه فایل PDF یا Word بارگذاری کنید. فایل Word برای ثبت درخواست کافی است." : policy.minimumFiles===2 ? "حداقل دو و حداکثر سه فایل مرتبط با درخواست خود بارگذاری کنید." : "یک تا سه فایل مرتبط با درخواست خود بارگذاری کنید."}</p>}
+        {policy ? <FilePicker label="فایل‌های درخواست چاپ" disabled={pending} limits={{count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions}} minimum={policy.minimumFiles} files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
+        {files.length>0 && selectionError && policy && <p role="alert">{selectionError}</p>}
         <label className="check-field" style={{ marginTop: 20 }}>
           <input type="checkbox" required checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} />
           <span>
@@ -405,7 +334,7 @@ function OrderFormFields({
         )}
         <div className="form-actions">
           <button
-            disabled={pending || title.trim().length<2 || !termsAccepted || !files.length || !!catalog.error || catalog.loading}
+            disabled={pending || title.trim().length<2 || !termsAccepted || !!selectionError || !!catalog.error || catalog.loading}
             className="button"
           >
             {pending ? "در حال ثبت درخواست…" : "ارسال درخواست چاپ"}
@@ -422,6 +351,7 @@ function OrderFormFields({
   );
 }
 export function TrackingForm() {
+  const [code,setCode]=useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<TrackingResult | null>(null);
@@ -435,7 +365,7 @@ export function TrackingForm() {
       setResult(
         await api<TrackingResult>("track", {
           method: "POST",
-          body: JSON.stringify(Object.fromEntries(data)),
+          body: JSON.stringify({...Object.fromEntries(data),code:normalizeDigits(code)}),
         }),
       );
     } catch (e) {
@@ -456,7 +386,7 @@ export function TrackingForm() {
             <label className="field full">
               کد پیگیری
               <input
-                name="code"
+                name="code" value={displayDigits(code)} onChange={event=>setCode(normalizeDigits(event.target.value))}
                 dir="ltr"
                 required
                 minLength={8}

@@ -4,6 +4,8 @@ import { detailsFromSpec, withBookDetails } from "@/lib/book-pricing";
 import { money, type PrintSpec } from "@/lib/pricing";
 import { useState } from "react";
 import { finishingUnavailable } from "@/lib/finishing-compatibility";
+import DecimalInput from "./decimal-input";
+import { displayDecimal } from "@/lib/persian-digits";
 import CountInput from "./count-input";
 import CatalogSelect from "./catalog-select";
 import { optionLabel } from "@/lib/print-catalog";
@@ -133,38 +135,16 @@ export default function BookSpecFields({
               label: item.label,
               description: item.isCustom
                 ? "ابعاد سفارشی در بازه مجاز"
-                : item.width + " × " + item.height + " سانتی‌متر",
+                : displayDecimal(item.width) + " × " + displayDecimal(item.height) + " سانتی‌متر",
             }))}
           />
           <label className="field">
             طول کتاب (سانتی‌متر)
-            <input
-              type="number"
-              min={format?.minHeight ?? 8}
-              max={format?.maxHeight ?? 45}
-              step={0.1}
-              required
-              value={d.height || ""}
-              readOnly={!custom}
-              onChange={(event) =>
-                update({ height: Number(event.target.value) })
-              }
-            />
+            <DecimalInput min={format?.minHeight ?? 8} max={format?.maxHeight ?? 45} value={d.height} readOnly={!custom} change={value=>update({height:value})}/>
           </label>
           <label className="field">
             عرض کتاب (سانتی‌متر)
-            <input
-              type="number"
-              min={format?.minWidth ?? 8}
-              max={format?.maxWidth ?? 45}
-              step={0.1}
-              required
-              value={d.width || ""}
-              readOnly={!custom}
-              onChange={(event) =>
-                update({ width: Number(event.target.value) })
-              }
-            />
+            <DecimalInput min={format?.minWidth ?? 8} max={format?.maxWidth ?? 45} value={d.width} readOnly={!custom} change={value=>update({width:value})}/>
           </label>
         </div>
       </section>

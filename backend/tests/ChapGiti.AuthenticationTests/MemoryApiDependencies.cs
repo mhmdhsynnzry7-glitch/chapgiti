@@ -153,6 +153,11 @@ public class MemoryRepositoryProxy : DispatchProxy
             case "OrderEvents":return Rows(Data.Events.Where(r=>r.Str("order_id")==S(0)));
             case "FindOwnedOrder":case "LockOwnedOrder":
                 return Row(Data.Orders.TryGetValue(S(0),out var order)&&order.Str("code")==S(1)&&order.Str("customer_id")==S(2)?order:null);
+            case "UpdateRequest":
+                var change=Data.Orders[S(0)];
+                if(change.Num("version")!=Convert.ToInt64(a[1])) return Task.FromResult(0);
+                change["title"]=a[2]; change["spec"]=a[3]; change["status"]=a[4]; change["updated_at"]=a[5]; change["version"]=change.Num("version")+1;
+                return Task.FromResult(1);
             case "UpdateOrder":
                 var o=Data.Orders[S(4)];if(o.Num("version")!=Convert.ToInt64(a[5]))return Task.FromResult(0);
                 o["status"]=a[0];o["final_price"]=a[1];o["admin_notes"]=a[2];o["updated_at"]=a[3];o["version"]=o.Num("version")+1;return Task.FromResult(1);
@@ -163,7 +168,7 @@ public class MemoryRepositoryProxy : DispatchProxy
             case "FindFile":return Row(Data.Files.GetValueOrDefault(S(0)));
             case "FindOwnedFile":return Row(Data.Files.TryGetValue(S(0),out var ownedFile)&&Data.Orders.TryGetValue(ownedFile.Str("order_id"),out var privateFileOrder)&&privateFileOrder.Str("customer_id")==S(1)?ownedFile:null);
             case "SearchOrders":return Rows((Convert.ToBoolean(a[5]) ? FilteredOrders(S(0),S(1)).Reverse() : FilteredOrders(S(0),S(1))).Skip(Convert.ToInt32(a[3])).Take(Convert.ToInt32(a[4])));
-            case "ExportOrders":return Rows(FilteredOrders("", ""));
+            case "ExportOrders":return Rows(FilteredOrders("printing", ""));
             case "RecentOrders":return Rows(FilteredOrders("", "").Take(6));
             case "StatusCounts":return Rows(Data.Orders.Values.GroupBy(o=>o.Str("status")).Select(g=>new Dictionary<string,object?>{["status"]=g.Key,["count"]=g.Count()}));
             case "Summary":return Row(new(){["total"]=Data.Orders.Count,["value"]=Data.Orders.Values.Where(o=>o.Str("status")!="cancelled").Sum(o=>o.GetValueOrDefault("final_price")==null?o.Num("estimate"):o.Num("final_price")),["customers"]=Data.Orders.Values.Select(o=>o.Str("phone")).Distinct().Count()});

@@ -1,8 +1,9 @@
-using ChapGiti.Domain.Tickets;
+using ChapGiti.Domain.Printing;
+using System.Security.Cryptography;
 
 namespace ChapGiti.Application.Features;
 
-public sealed record TicketAttachmentPolicy(int MaxFiles = 3, int MaxBytes = 4*1024*1024)
+public sealed record TicketAttachmentPolicy(int MaxFiles = 3, int MaxBytes = PrivateDocumentFormat.MaxBytes)
 {
     public static TicketAttachmentPolicy Default { get; } = new();
     internal async Task<List<TicketUpload>> Prepare(IReadOnlyList<IUploadContent> uploads)
@@ -18,11 +19,13 @@ public sealed record TicketAttachmentPolicy(int MaxFiles = 3, int MaxBytes = 4*1
             byte[] bytes;
             try { bytes = await upload.Read(MaxBytes); }
             catch (UseCaseException e) when(e.Kind==ErrorKind.TooLarge) { throw new UseCaseException(ErrorKind.TooLarge,"حجم پیوست بیش از حد مجاز است.",code:"TICKET_ATTACHMENT_TOO_LARGE"); }
-            var mime=TicketFileFormat.Mime(bytes, Path.GetExtension(name).ToLowerInvariant()) ??
-                throw new UseCaseException(ErrorKind.Invalid,"محتوا یا نوع پیوست معتبر نیست.", code:"TICKET_ATTACHMENT_INVALID_TYPE");
-            files.Add(new(name,mime,bytes, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))));
+            var extension = Path.GetExtension(name).ToLowerInvariant();
+            if (!PrivateDocumentFormat.MatchesDeclaration(extension, upload.ContentType) ||
+                !PrivateDocumentFormat.IsValid(bytes, extension))
+                throw new UseCaseException(ErrorKind.Invalid, "محتوا، فرمت یا نوع اعلام‌شدهٔ فایل معتبر نیست.", code:"TICKET_ATTACHMENT_INVALID_TYPE");
+            files.Add(new(name, PrivateDocumentFormat.Types[extension], upload, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes))));
         }
         return files;
     }
 }
-internal sealed record TicketUpload(string Name, string Mime, byte[] Bytes, string Digest);
+internal sealed record TicketUpload(string Name, string Mime, IUploadContent Source, int Size, string Digest);

@@ -1,4 +1,6 @@
 "use client";
+import PrintingIdentifier from "@/components/printing-identifier";
+import {displayDigits} from "@/lib/persian-digits";
 import { orderServiceLabel } from "@/lib/order-requirements";
 import { useRef, useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
@@ -11,6 +13,7 @@ import { createRequestId } from "@/lib/request-id";
 import BookSpecificationSummary from "./book-specification-summary";
 import { Status } from "./ui";
 import FinalConditions from "./final-conditions";
+import EditOrderRequest from "./edit-order-request";
 import CopyOrderCode from "./copy-order-code";
 import { ActionSummary } from "./order-attention";
 import OrderProgress, {nextOrderAction} from "./order-progress";
@@ -50,7 +53,7 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
   useEffect(() => {
     const controller = new AbortController();
     api<AdminOrderDetailData>("admin/orders/" + id + "/open", { method: "POST", body: "{}", signal: controller.signal })
-      .then(result => { if (!controller.signal.aborted) { setData(result); setPrice(new Intl.NumberFormat("en-US").format(result.order.final_price ?? result.order.estimate)); setError(""); setOpened(true); } })
+      .then(result => { if (!controller.signal.aborted) { setData(result); setPrice(String(result.order.final_price ?? result.order.estimate ?? "")); setError(""); setOpened(true); } })
       .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "دریافت سفارش انجام نشد."); });
     return () => controller.abort();
   }, [id, revision]);
@@ -86,7 +89,7 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
   if (!data) return <section className="panel"><button className="text-link" onClick={back}>بازگشت به سفارش‌ها</button>{error ? <p role="alert">{error}<button onClick={() => setRevision(value => value + 1)}>تلاش دوباره</button></p> : <p role="status">در حال بازکردن سفارش…</p>}</section>;
   const order = data.order, proposalWorkflow = (order.workflow_version ?? 1) >= 2;
   const canApprove = opened && !proposalWorkflow && !!data.productionReadiness?.canStart && data.allowedTransitions.includes("printing");
-  const primaryFileId = order.spec.primaryFileId ?? data.files.filter(file => !file.revisionId).at(-1)?.id;
+  const primaryFileId = order.spec.primaryFileId ?? data.files.filter(file => !file.revisionId && /\.pdf$/i.test(file.name)).at(-1)?.id;
   const correction = data.corrections?.at(-1);
   const reviewedFileId = correction?.fileId ?? correction?.baseFileId ?? primaryFileId;
   const accepted = data.quotes?.some(q => q.state === "accepted");
@@ -95,14 +98,16 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
   if (proposalWorkflow) actionLabels.printing = "شروع چاپ";
   return <div className="order-editor">
     {opened&&<OrderSeen orderId={id} sequence={data.viewSequence} available={data.orderViewsAvailable}/>}
-    <div className="admin-heading"><div><h2>{order.title}</h2><p>{order.customer?.trim() || order.phone} · <CopyOrderCode code={order.code}/></p></div><button className="button button-outline button-sm" onClick={back}>بازگشت به سفارش‌ها</button></div>
+    <div className="admin-heading"><div><h2>{order.title}</h2><p>{order.customer?.trim() || displayDigits(order.phone)} · <CopyOrderCode code={order.code}/></p></div><button className="button button-outline button-sm" onClick={back}>بازگشت به سفارش‌ها</button></div>
     {error && <p className="error-message" role="alert">{error}<button className="text-link" onClick={() => { setOpened(false); setRevision(value => value + 1); }}>تازه‌سازی سفارش</button></p>}
     <div className="admin-grid"><section className="panel">
       <div className="panel-title"><h3>مشخصات سفارش</h3><Status value={order.status} label={statuses[order.status]} /></div>
-      <dl className="order-information"><div><dt>نوع خدمت</dt><dd>{orderServiceLabel(order.service)}</dd></div><div><dt>مشتری</dt><dd>{order.customer?.trim() || order.phone}</dd></div><div><dt>موبایل</dt><dd><bdi>{order.phone}</bdi></dd></div><div><dt>تاریخ ثبت</dt><dd>{date(order.created_at)}</dd></div><div><dt>صفحات / تیراژ</dt><dd>{order.spec.pages == null ? "ثبت نشده" : money(order.spec.pages)} / {order.spec.quantity == null ? "ثبت نشده" : money(order.spec.quantity)}</dd></div></dl>
+      <dl className="order-information"><div><dt>نوع خدمت</dt><dd>{orderServiceLabel(order.service)}</dd></div><div><dt>مشتری</dt><dd>{order.customer?.trim() || displayDigits(order.phone)}</dd></div><div><dt>موبایل</dt><dd><PrintingIdentifier value={order.phone}/></dd></div><div><dt>تاریخ ثبت</dt><dd>{date(order.created_at)}</dd></div><div><dt>صفحات / تیراژ</dt><dd>{order.spec.pages == null ? "ثبت نشده" : money(order.spec.pages)} / {order.spec.quantity == null ? "ثبت نشده" : money(order.spec.quantity)}</dd></div></dl>
       <BookSpecificationSummary spec={order.spec} />
       {order.spec.customerNotes && <p>{order.spec.customerNotes}</p>}
-      <h3 id="order-files">فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><a href={"/api/admin/files/" + file.id}>{file.name}</a>{" · "}<a href={"/api/admin/files/"+file.id+"?preview=true"} target="_blank" rel="noopener noreferrer" aria-label={"نمایش "+file.name+" در برگهٔ جدید"}>نمایش</a>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} KB</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
+      <p>آدرس تحویل · {order.spec.deliveryAddress || "ثبت نشده"}</p>
+      <EditOrderRequest key={order.version} id={id} title={order.title} status={order.status} address={order.spec.deliveryAddress} notes={order.spec.customerNotes} version={order.version} admin onSave={()=>setRevision(v=>v+1)}/>
+      <h3 id="order-files">فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><a href={"/api/admin/files/" + file.id}>{file.name}</a>{" · "}<span>{file.name.split(".").pop()?.toUpperCase()} · {(file.created_at || file.createdAt) && date((file.created_at || file.createdAt)!)}</span>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} KB</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
       {order.spec.priceBreakdown && <section className="admin-cost-breakdown"><h3>جزئیات برآورد ثبت‌شده</h3>{Object.entries({ print: "چاپ متن هر جلد", binding: "صحافی هر جلد", cover: "جلد هر جلد", extras: "خدمات تکمیلی هر جلد", setup: "آماده‌سازی", discountAmount: "تخفیف", total: "برآورد کل" }).map(([key,label]) => {
         const value = order.spec.priceBreakdown?.[key as keyof NonNullable<typeof order.spec.priceBreakdown>];
         return typeof value === "number" ? <div className="quote-row" key={key}><span>{label}</span><b>{formatToman(value)}</b></div> : null;
@@ -120,7 +125,7 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
       {data.productionReadiness&&!data.productionReadiness.canStart&&order.status==="confirmed" && !!data.finalConditions?.acceptedAt&&<div className="notice production-blockers"><strong>پیش‌نیازهای شروع چاپ</strong><ul>{data.productionReadiness.problems.map((p,i)=><li key={p.code+i}>{p.message}</li>)}</ul></div>}
       <div className="order-workflow-actions">{data.allowedTransitions.filter(status=>status!=="printing"||data.productionReadiness?.canStart).map(status => <button key={status} className={status === "cancelled" ? "button button-outline danger" : "button"} disabled={!opened || busy || (status==="printing"&&!!data.productionReadiness&&!data.productionReadiness.canStart&&(!canApprove||data.productionReadiness.problems.some(p=>p.code!=="FINAL_PRICE_REQUIRED")))} onClick={() => void transition(status)}>{actionLabels[status]}</button>)}</div>
       {!data.allowedTransitions.length && ["awaiting_customer_approval","completed","cancelled"].includes(order.status) && <p className="notice">{order.status === "awaiting_customer_approval" ? "منتظر تصمیم مشتری؛ شروع چاپ تا تأیید او مجاز نیست." : "این سفارش به وضعیت پایانی رسیده است."}</p>}
-      <h3>تاریخچهٔ سفارش</h3><ol className="timeline">{data.events.map(event => <li key={event.id}><strong>{statuses[event.status]}</strong><p>{event.note}</p><small>{time(event.created_at)} · {eventAuthor(event.actor, order.customer?.trim() || order.phone)}</small></li>)}</ol>
+      <h3>تاریخچهٔ سفارش</h3><ol className="timeline">{data.events.map(event => <li key={event.id}><strong>{statuses[event.status]}</strong><p>{event.note}</p><small>{time(event.created_at)} · {eventAuthor(event.actor, order.customer?.trim() || displayDigits(order.phone))}</small></li>)}</ol>
     </section></div>
     <section className="panel"><h3>پشتیبانی این سفارش</h3>
       {data.conversations?.length ? <ul>{data.conversations.map(t=><li key={t.id}><a href={"/admin/tickets/"+t.id}>{t.subject}</a></li>)}</ul> : <p>هنوز گفت‌وگویی برای این سفارش ثبت نشده است.</p>}

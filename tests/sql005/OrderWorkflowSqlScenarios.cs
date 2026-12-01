@@ -15,11 +15,11 @@ internal static class OrderWorkflowSqlScenarios
             ["orderRequirements"]=new JsonObject{["book-printing"]=true,["publishing"]=false,["cover-design"]=false,["page-layout"]=false,["catalog-printing"]=false}},400);
         checks.Check((await api.Request(api.Guest,"GET","public/bootstrap"))["orderRequirements"]!.AsObject().All(option=>option.Value!.GetValue<bool>()),"public bootstrap requires a PDF for every print service");
         var before=await Snapshot(db);
-        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation("book-printing"),400,"ORDER_PDF_REQUIRED");
+        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation("book-printing"),400,"ORDER_FILE_COUNT");
         var forged=OrderWorkflowApi.Creation("book-printing");forged["requiresPdf"]=false;forged["hasFile"]=true;
-        await api.Request(api.Customer,"POST","orders",forged,400,"ORDER_PDF_REQUIRED");
-        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),Encoding.ASCII.GetBytes("%PDF-fake")),400,"PDF_CONTENT_INVALID");
-        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),OrderWorkflowFixtures.Pdf(),"text/plain"),415,"PDF_TYPE_INVALID");
+        await api.Request(api.Customer,"POST","orders",forged,400,"ORDER_FILE_COUNT");
+        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),Encoding.ASCII.GetBytes("%PDF-fake")),400,"ORDER_FILE_TYPE_INVALID");
+        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),OrderWorkflowFixtures.Pdf(),"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
         checks.Check(await Snapshot(db)==before,"invalid required-PDF intake leaves SQL orders/files/events/receipts/notifications untouched");
         var body=OrderWorkflowApi.Creation("book-printing");
         var id=(await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(body,OrderWorkflowFixtures.Pdf()),201))["id"]!.ToString();
@@ -126,7 +126,7 @@ internal static class OrderWorkflowSqlScenarios
     private static async Task FileLimit(OrderWorkflowApi api)
     {
         await api.Database.Write("UPDATE dbo.Rate_Limits SET expires=0 WHERE [key] LIKE 'upload:%'");
-        var id=await api.Create();await api.Upload(id,bytes:new byte[15*1024*1024+1],expected:413);for(var n=0;n<2;n++)await api.Upload(id);
+        var id=await api.Create();await api.Upload(id,bytes:new byte[ChapGiti.Domain.Printing.PrivateDocumentFormat.MaxBytes+1],expected:413);for(var n=0;n<2;n++)await api.Upload(id);
         await Task.WhenAll(api.Upload(id),api.Upload(id));await api.Upload(id,expected:400);
         api.Checks.Check((await api.Database.Read("SELECT COUNT(*) n,COUNT(DISTINCT file_version) versions FROM dbo.Files WHERE order_id=@p0",id)) is {} row&&row.Num("n")==5&&row.Num("versions")==5,"SQL serialized concurrent uploads preserve the five-file limit and unique versions");
         await api.Request(api.Administrator,"POST","admin/orders/"+id+"/open",new{});
@@ -147,7 +147,7 @@ internal static class OrderWorkflowSqlScenarios
             if(status!=200)continue;
             api.Checks.Check((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(bytes)&&response.Content.Headers.ContentType?.MediaType=="application/pdf","SQL file metadata retrieves the exact private PDF bytes");
             api.Checks.Check(response.Headers.CacheControl?.NoStore==true&&response.Headers.GetValues("Content-Security-Policy").Single()=="sandbox"&&response.Headers.GetValues("X-Content-Type-Options").Single()=="nosniff","SQL private preview/download is sandboxed, uncached and non-sniffable");
-            api.Checks.Check(preview?response.Content.Headers.ContentDisposition==null:response.Content.Headers.ContentDisposition?.DispositionType=="attachment","SQL private preview/download preserves disposition semantics");
+            api.Checks.Check(response.Content.Headers.ContentDisposition?.DispositionType=="attachment","SQL private preview/download preserves disposition semantics");
         }
     }
     internal static async Task<string> JsonSnapshot(IsolatedDatabase db,string select,params object?[] values)=>(await db.Read("SELECT ("+select+") snapshot",values))!.Str("snapshot");

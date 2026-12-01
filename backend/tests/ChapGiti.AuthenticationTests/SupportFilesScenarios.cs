@@ -55,6 +55,40 @@ internal static class SupportFilesScenarios
                   && host.Data.Assets.Count==fileCount && host.Data.Attachments.Count==metadataCount,
                   "failed initial notification rolls back ticket, initial message, metadata and private bytes");
         }
+        await ServiceUploadChecks.Run(check,owner,admin,other,guest,WorkflowTestData.Pdf());
+        await using(var isolated=await TestApiHost.Start())
+        {
+            var cut=isolated.Data.CatalogItems.Values.Single(i=>i.Kind=="bookSizes" && i.Code=="raghi");
+            var tariffs=(ChapGiti.Application.Abstractions.ICutTariffRepository)isolated.App.Services.GetService(typeof(ChapGiti.Application.Abstractions.ICutTariffRepository))!;
+            var prior=(await tariffs.Latest(cut.Id))!;
+            await tariffs.Append(prior with {Version=prior.Version+1,IsProposed=true});
+            using var client=new HttpClient{BaseAddress=new Uri(isolated.Origin)};client.DefaultRequestHeaders.Add("Origin",isolated.Origin);
+            (await client.PostAsJsonAsync("/api/customer/login",new{phone=AuthFixture.Phone,password=AuthFixture.Password})).EnsureSuccessStatusCode();
+            using var send=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(new{idempotencyKey=Guid.NewGuid(),title="جزوهٔ بدون تعرفهٔ معتبر",service="booklet-printing",spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}}));
+            var receipt=await send.Content.ReadFromJsonAsync<JsonObject>();
+            check((int)send.StatusCode==201 && receipt!.ContainsKey("estimate") && receipt["estimate"]==null,"booklet with an unapproved cut tariff can request a manual quotation without a fabricated price");
+            var view=await client.GetFromJsonAsync<JsonObject>("/api/customer/orders/"+receipt!["id"]);
+            check(view!["order"]!["estimate"]==null && view["specification"]!["manualEstimate"]!.GetValue<bool>(),"manual price persists without displaying a zero estimate");
+            var key=Guid.NewGuid();
+            var payload=new {idempotencyKey=key,title="درخواست تک‌فایلی نشر",service="publishing",spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}};
+            await tariffs.Append(prior with {Version=prior.Version+2});
+            using var first=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(payload));
+            isolated.Data.Settings["orderFileMinimums"]="{\"publishing\":2}";
+            using var repeat=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(payload));
+            check((int)first.StatusCode==201 && (int)repeat.StatusCode==200 && isolated.Data.Orders.Count==2,"retry of an accepted request survives an administrator increasing the minimum file count");
+        }
+        var largePdf=WorkflowTestData.Pdf(new string('x',5*1024*1024));
+        using(var form=new MultipartFormDataContent())
+        {
+            form.Add(new StringContent(Guid.NewGuid().ToString()),"idempotencyKey");
+            form.Add(new StringContent("پذیرش فایل بزرگ"),"subject");
+            form.Add(new StringContent("پیام اول با پی‌دی‌اف پنج مگابایتی"),"message");
+            var upload=new ByteArrayContent(largePdf);upload.Headers.ContentType=new("application/pdf");
+            form.Add(upload,"files","sample-5mb.pdf");
+            using var result=await owner.PostAsync("/api/tickets/attachments",form);
+            check((int)result.StatusCode==201,"initial general ticket accepts a valid PDF larger than the former four-MiB limit");
+        }
+        await PrintingReportScenarios.Run(check,host.Data,admin,owner);
         var directory=Path.Combine(Path.GetTempPath(),"chap-log-test-"+Guid.NewGuid().ToString("N"));
         host.App.Configuration["Storage:Root"]=directory;
         host.App.Configuration["Diagnostics:FileBytes"]="1024";

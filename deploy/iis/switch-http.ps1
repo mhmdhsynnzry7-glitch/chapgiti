@@ -89,7 +89,7 @@ $webSource = @"
   <system.webServer>
     <directoryBrowse enabled="false" />
     <httpErrors existingResponse="PassThrough" />
-    <security><requestFiltering><requestLimits maxAllowedContentLength="16777216" /></requestFiltering></security>
+    <security><requestFiltering><requestLimits maxAllowedContentLength="158334976" /></requestFiltering></security>
     <httpProtocol><customHeaders>
       <remove name="X-Powered-By" />
       <remove name="Strict-Transport-Security" />

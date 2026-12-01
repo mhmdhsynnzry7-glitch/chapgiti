@@ -62,7 +62,7 @@ internal static class ApiScenarios
                 "GET api/customer/me","PUT api/customer/profile","POST api/customer/logout","GET api/customer/orders",
                 "POST api/quote","POST api/orders","POST api/track","POST api/contact","GET api/tickets","POST api/tickets",
                 "POST api/orders/{id}/files","GET api/tickets/{id}","POST api/tickets/{id}/messages",
-                "GET api/banner-assets/{id}","GET api/admin/overview","GET api/admin/orders","GET api/admin/export",
+                "GET api/banner-assets/{id}","GET api/admin/overview","GET api/admin/orders","GET api/admin/orders/printing-report.pdf",
                 "GET api/admin/customers","GET api/admin/messages","GET api/admin/sms","GET api/admin/audit",
                 "GET api/admin/settings","PUT api/admin/settings","GET api/admin/banners","PUT api/admin/banners",
                 "GET api/admin/portfolio","PUT api/admin/portfolio","POST api/admin/banner-assets","GET api/admin/articles",
@@ -139,7 +139,7 @@ internal static class ApiScenarios
             await Expect("POST","/api/tickets/"+ticketId+"/messages",new{message="Customer reply",idempotencyKey=Guid.NewGuid().ToString()},201);
             await Expect("POST","/api/contact",new{subject="Disabled contact",message="New contact ticket"},201);
 
-            foreach(var path in new[]{"overview","orders","export","customers","messages","sms","audit","settings","banners","portfolio","articles","tickets","orders/"+orderId,"tickets/"+ticketId})
+            foreach(var path in new[]{"overview","orders","orders/printing-report.pdf","customers","messages","sms","audit","settings","banners","portfolio","articles","tickets","orders/"+orderId,"tickets/"+ticketId})
                 await Expect("GET","/api/admin/"+path);
             await Expect("GET","/api/admin/files/"+memory.Files.Keys.First());
             await Expect("POST","/api/admin/orders/"+orderId+"/open",new {});

@@ -30,7 +30,7 @@ internal sealed class MemoryOrderInbox(MemoryApiData data) : IOrderInboxReposito
             facts.Add(new() {
                 Id=id, Code=row.Str("code"), Title=row.Str("title"), Customer=row.Str("customer"), Phone=row.Str("phone"),
                 Service=row.Str("service"), Status=row.Str("status"), CreatedAt=created, UpdatedAt=updated==default ? created : updated,
-                Estimate=row.Num("estimate"), FinalPrice=row.GetValueOrDefault("final_price")==null ? null : row.Num("final_price"),
+                Estimate=System.Text.Json.Nodes.JsonNode.Parse(row.Str("spec") is {Length:>0} json ? json : "{}")?["manualEstimate"]?.GetValue<bool>()==true ? null : row.Num("estimate"), FinalPrice=row.GetValueOrDefault("final_price")==null ? null : row.Num("final_price"),
                 InformationRequiresFile=Convert.ToBoolean(row.GetValueOrDefault("information_requires_file")),
                 InformationRequest=row.GetValueOrDefault("information_request")?.ToString(), Correction=correction?.State,
                 QuoteState=quote?.Str("state"), QuoteRevision=quote==null ? null : (int)quote.Num("revision"), QuoteAmount=quote?.Num("amount_toman"),

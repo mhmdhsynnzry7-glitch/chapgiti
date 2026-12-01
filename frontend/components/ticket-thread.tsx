@@ -1,4 +1,6 @@
 "use client";
+import { displayDigits } from "@/lib/persian-digits";
+
 import { responseData } from "@/lib/api-error";
 import { sessionFetch } from "@/lib/session-client";
 import Link from "next/link";
@@ -159,7 +161,7 @@ export default function TicketThread({
                 dir="ltr"
                 href={"tel:" + data.ticket.phone}
               >
-                {data.ticket.phone}
+                {displayDigits(data.ticket.phone ?? "")}
               </Link>
             </p>
           )}
@@ -183,7 +185,7 @@ export default function TicketThread({
         </p>
       )}
       {!!data.orderFiles?.length && <details className="support-order-files"><summary>مشاهدهٔ فایل‌های سفارش مرتبط ({data.orderFiles.length.toLocaleString("fa-IR")})</summary>
-        <ul>{data.orderFiles.map(file=><li key={file.id}><a href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id}>{file.name}</a> · {(Math.ceil(file.size/1024)).toLocaleString("fa-IR")} کیلوبایت</li>)}</ul>
+        <ul>{data.orderFiles.map(file=><li key={file.id}><a href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id} download>{file.name}</a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت {(file.created_at || file.createdAt) && <> · {ticketTime((file.created_at || file.createdAt)!)}</>}</li>)}</ul>
       </details>}
       <div className="ticket-messages">
         {uniqueById(data.messages).map((item) => (
@@ -208,7 +210,7 @@ export default function TicketThread({
             </div>
             {item.message && <p>{item.message}</p>}
             {!!item.attachments?.length && <ul>{item.attachments.map(file=><li key={file.id}>
-              <a href={"/api/"+path+"/attachments/"+file.id} download>{file.name}</a> · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت
+              <a href={"/api/"+path+"/attachments/"+file.id} download>{file.name}</a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت · {ticketTime(file.created_at || item.created_at)}
             </li>)}</ul>}
           </article>
         ))}

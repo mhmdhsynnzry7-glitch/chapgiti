@@ -94,7 +94,7 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     await editor.getByText(/تغییرات ذخیره‌نشده/).waitFor();
     page.once("dialog",dialog=>dialog.dismiss());
     await chooseCut("وزیری");
-    check((await selector.innerText()).includes("رقعی") && (await bw.inputValue()).replaceAll(",","")==="1234","dismissing a cut change preserves Persian-number edits");
+    check((await selector.innerText()).includes("رقعی") && (await bw.inputValue()).replaceAll("٬","")==="۱۲۳۴","dismissing a cut change preserves Persian-number edits");
     const saved=page.waitForResponse(r=>r.request().method()==="PUT" && r.url().includes("/admin/print-tariffs/"));
     await editor.getByRole("button",{name:"ذخیره تعرفه این قطع"}).click();
     check((await saved).ok(),"only the selected cut is versioned on explicit save");

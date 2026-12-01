@@ -1,4 +1,6 @@
 "use client";
+import DecimalInput from "./decimal-input";
+import CountInput from "./count-input";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import ManagementTable from "./management-table";
@@ -265,17 +267,7 @@ function CatalogEditor({
             </label>
             <label className="field">
               ترتیب نمایش
-              <input
-                name="displayOrder"
-                type="number"
-                min={0}
-                max={10000}
-                required
-                value={draft.displayOrder}
-                onChange={(e) =>
-                  change({ displayOrder: Number(e.target.value) })
-                }
-              />
+              <CountInput name="displayOrder" min={0} max={10000} required value={draft.displayOrder} onValueChange={displayOrder=>change({displayOrder})}/>
             </label>
             <label className="field">
               قاعده قیمت‌گذاری
@@ -349,20 +341,7 @@ function CatalogEditor({
                           ))}
                         </select>
                       ) : (
-                        <input
-                          type="number"
-                          step="any"
-                          required
-                          value={Number(value)}
-                          onChange={(e) =>
-                            change({
-                              metadata: {
-                                ...draft.metadata,
-                                [key]: Number(e.target.value),
-                              },
-                            })
-                          }
-                        />
+                        <DecimalInput value={Number(value)} change={n=>change({metadata:{...draft.metadata,[key]:n}})}/>
                       )}
                     </>
                   )}

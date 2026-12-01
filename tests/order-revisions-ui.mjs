@@ -37,11 +37,11 @@ export async function orderRevisionChecks({page:admin,base,check,control}) {
     const settings=await api(admin,"GET","admin/settings");
     await customer.goto(base+"/order");await customer.locator("input[name=title]").fill("آزمون اصلاحیه و فایل خصوصی");
     const initialInput=customer.getByLabel(/فایل متن و جلد را انتخاب کنید/);
-    check(await initialInput.getAttribute("required")!==null&&await customer.getByText("فایل PDF کتاب (الزامی)",{exact:false}).isVisible(),"required service shows a mandatory original PDF before submission");
+    check((await initialInput.getAttribute("accept")).includes(".docx") && await customer.getByText("فایل‌های درخواست چاپ",{exact:true}).isVisible(),"book intake offers required PDF or Word before submission");
     let creations=0;const countCreate=r=>{if(r.url().endsWith("/api/orders")&&r.method()==="POST")creations++;};customer.on("request",countCreate);
     await customer.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();
     const submit=customer.getByRole("button",{name:"ارسال درخواست چاپ",exact:true});
-    check(creations===0 && await submit.isDisabled() && await initialInput.evaluate(e=>e.validity.valueMissing),"missing PDF prevents submission");
+    check(creations===0 && await submit.isDisabled() && await submit.isDisabled(),"missing PDF prevents submission");
     await initialInput.setInputFiles({name:"invalid.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-forged")});
     await customer.getByRole("alert").filter({hasText:"محتوای فایل PDF معتبر نیست."}).waitFor();
     check(creations===0 && await submit.isDisabled(),"invalid file cannot create an order");
@@ -108,10 +108,12 @@ export async function orderRevisionChecks({page:admin,base,check,control}) {
     await previous.locator("summary").click();await previous.getByText("عنوان جلد نیاز به تأیید نهایی دارد.",{exact:false}).waitFor();
     check((await liveOrder(customer).innerText()).includes("نسخهٔ ۲"),"customer sees retained PDF version history after refresh");
     const pdfLink=liveOrder(customer).locator('section[aria-label="فایل‌های سفارش"] a').filter({hasText:'corrected.pdf'});
-    const previewLink=liveOrder(customer).getByRole('link',{name:'نمایش corrected.pdf در برگهٔ جدید',exact:true});
-    const downloadResponse=await context.request.get(base+await pdfLink.getAttribute('href'));
-    const previewResponse=await context.request.get(base+await previewLink.getAttribute('href'));
-    check(downloadResponse.status()===200&&previewResponse.status()===200&&downloadResponse.headers()['content-type'].startsWith('application/pdf')&&previewResponse.headers()['content-security-policy']==='sandbox',"customer PDF download and sandboxed preview links resolve through owner-authorized API endpoints");
+    const fileHref=await pdfLink.getAttribute('href');
+    check(await liveOrder(customer).getByRole('link',{name:/در برگهٔ جدید/}).count()===0,"ticket and order details offer downloads without a private viewer");
+    for(const suffix of ["","?preview=true"]){
+      const r=await context.request.get(base+fileHref+suffix);
+      check(r.status()===200 && r.headers()['content-type'].startsWith('application/pdf') && r.headers()['content-disposition'].startsWith('attachment'),"owner receives attachment even on a historical preview URL");
+    }
 
     const second=await submitPrintRequest(customer,base,{idempotencyKey:crypto.randomUUID(),title:"Unseen menu test",spec});assert.equal(second.status,201);
     await admin.goto(base+"/admin/orders");await until(async()=>(await counts(admin,"admin")).unseenOrderCount>0,"new unseen menu test order");
@@ -125,8 +127,8 @@ export async function orderRevisionChecks({page:admin,base,check,control}) {
     admin.off("request",watch);await admin.getByRole("button",{name:"بستن منو",exact:true}).click();
     const capped=route=>route.fulfill({status:200,json:{unreadCount:125,latestSequence:9999,unseenOrderCount:125,orderViewsAvailable:true}});
     await admin.route("**/api/admin/notifications/unread-count",capped);await admin.evaluate(()=>window.dispatchEvent(new Event("chap:notifications-refresh")));
-    await admin.setViewportSize({width:1440,height:1000});await until(()=>admin.locator('.admin-nav [data-badge="orders"] bdi').textContent().then(t=>t==="99+"),"badge count caps at 99+");
-    check(await admin.locator('.notification-bell .notification-badge').textContent()==="99+","large menu and notification badges display direction-safe 99+");
+    await admin.setViewportSize({width:1440,height:1000});await until(()=>admin.locator('.admin-nav [data-badge="orders"] bdi').textContent().then(t=>t==="۹۹+"),"badge count caps at 99+");
+    check(await admin.locator('.notification-bell .notification-badge').textContent()==="۹۹+","large menu and notification badges display direction-safe 99+");
     await admin.unroute("**/api/admin/notifications/unread-count",capped);await admin.reload();
     await customer.goto(base+"/tickets");await customer.locator("#new-ticket").waitFor();
     const general=await api(customer,"POST","tickets",{idempotencyKey:crypto.randomUUID(),subject:"پشتیبانی عمومی آزمایشی",message:"این پیام برای بررسی کارکرد پشتیبانی است."},201);

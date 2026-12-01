@@ -1,4 +1,5 @@
 "use client";
+import { normalizeDigits,displayDigits } from "@/lib/persian-digits";
 import { useState, type FormEvent } from "react";
 import { useApiResource } from "@/hooks/use-api-resource";
 import { api } from "@/lib/api-client";
@@ -19,8 +20,8 @@ export default function DiscountEditor() {
         method: "PUT",
         body: JSON.stringify({
           active: f.has("active"),
-          threshold: Number(f.get("threshold")),
-          percentage: Number(f.get("percentage")),
+          threshold: Number(normalizeDigits(String(f.get("threshold")))),
+          percentage: Number(normalizeDigits(String(f.get("percentage")))),
         }),
       });
       reload();
@@ -41,22 +42,22 @@ export default function DiscountEditor() {
             تیراژ بیشتر از
             <input
               name="threshold"
-              type="number"
+              type="text" inputMode="numeric" pattern="[0-9۰-۹٠-٩]+"
               min="0"
               max="10000"
               required
-              defaultValue={data.threshold}
+              defaultValue={displayDigits(data.threshold)} onInput={e=>{e.currentTarget.value=displayDigits(e.currentTarget.value);}}
             />
           </label>
           <label>
             درصد تخفیف
             <input
               name="percentage"
-              type="number"
+              type="text" inputMode="numeric" pattern="[0-9۰-۹٠-٩]+"
               min="0"
               max="100"
               required
-              defaultValue={data.percentage}
+              defaultValue={displayDigits(data.percentage)} onInput={e=>{e.currentTarget.value=displayDigits(e.currentTarget.value);}}
             />
           </label>
           <label>

@@ -10,8 +10,10 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
   const service = (await publicServices()).find(item => item.slug === slug || item.aliases.includes(slug));
-  return service ? seo(service.title, service.description || service.seoDescription, "/services/" + service.slug)
-    : { robots: { index: false, follow: false } };
+  if (!service) return { robots: { index: false, follow: false } };
+  if (service.id!=="132b3a11-52d5-4a58-8d2b-000000000007") return seo(service.title, service.description || service.seoDescription, "/services/" + service.slug);
+  const metadata = seo(service.seoTitle || service.title, service.seoDescription || service.description, "/services/" + service.slug);
+  return service.seoTitle ? { ...metadata, title: { absolute: service.seoTitle } } : metadata;
 }
 export default async function Page({ params }: Props) {
   const { slug } = await params;
@@ -25,7 +27,7 @@ export default async function Page({ params }: Props) {
       {service.features.length > 0 && <ul>{service.features.map(feature => <li key={feature}><Check size={18} />{feature}</li>)}</ul>}
       {service.sections.map((section, index) => <section className="service-content-section" key={index}><h3>{section.heading}</h3><p>{section.body}</p></section>)}
       <p className="notice">دامنه خدمت، هزینه و زمان تحویل پس از بررسی درخواست مشخص می‌شود.</p>
-      <div className="form-actions"><Link prefetch={false} className="button" href={consultationUrl()}>درخواست مشاوره <ArrowUpLeft size={18} /></Link></div>
+      <div className="form-actions">{service.id==="132b3a11-52d5-4a58-8d2b-000000000007" && <Link className="button" href="/order?service=booklet-printing">ثبت درخواست چاپ جزوه</Link>}<Link prefetch={false} className="button" href={consultationUrl()}>درخواست مشاوره <ArrowUpLeft size={18} /></Link></div>
     </div>{service.image ? <Image unoptimized className="service-cover-image" src={service.image} width={680} height={520} alt={service.title} /> : <BookArt small />}</div>
   </div>;
 }

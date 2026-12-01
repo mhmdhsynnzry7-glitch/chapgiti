@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   output: process.env.CHAP_GITI_VERIFY_BUILD === "true" ? undefined : "standalone",
   outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
+  experimental: { proxyClientMaxBodySize: 158334976 },
   async headers() {
     return [{
       source: "/:path*",

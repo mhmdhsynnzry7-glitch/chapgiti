@@ -16,6 +16,8 @@ export default async function Page({
   const p = await searchParams,
     overrides: Partial<PrintSpec> = {},
     query = new URLSearchParams();
+  const initialService = p.service === "booklet-printing" ? "booklet-printing" : "book-printing";
+  if (initialService === "booklet-printing") query.set("service", initialService);
   let initialSpec: PrintSpec | undefined;
   if (
     typeof p.size === "string" &&
@@ -74,7 +76,7 @@ export default async function Page({
         description="مشخصات کتاب را انتخاب و فایل چاپ را ارسال کنید. پس از ثبت، کد پیگیری دریافت می‌کنید و کارشناس درخواست شما را بررسی می‌کند."
         eyebrow="ثبت سفارش چاپ و نشر"
       />
-      <PrintCatalogProvider><OrderForm
+      <PrintCatalogProvider><OrderForm initialService={initialService}
         initialSpec={initialSpec}
         initialOverrides={overrides}
         restoreDraft={p.draft === "1"}

@@ -12,7 +12,7 @@ public sealed class OrderInboxFacts
     public string Status {get;set;} = "";
     public DateTime CreatedAt {get;set;}
     public DateTime UpdatedAt {get;set;}
-    public long Estimate {get;set;}
+    public long? Estimate {get;set;}
     public long? FinalPrice {get;set;}
     public string? QuoteState {get;set;}
     public long? QuoteAmount {get;set;}
@@ -25,7 +25,7 @@ public sealed class OrderInboxFacts
     public bool FileApproved {get;set;}
     public bool Unread {get;set;}
 }
-public sealed record InboxQuery(NotificationRecipient Recipient,string Statuses,string Search,string Attention,int Skip,int Take,bool Oldest=false,string? Id=null);
+public sealed record InboxQuery(NotificationRecipient Recipient,string Statuses,string Search,string Attention,int Skip,int Take,bool Oldest=false,string? Id=null,string Service="");
 public sealed record OrderInboxPage(List<Dictionary<string,object?>> Items,long Total);
 public interface IOrderInboxRepository { Task<OrderInboxPage> Page(InboxQuery request); }
 
@@ -50,6 +50,7 @@ public static class OrderInbox
     {
         var stages = request.Statuses.Split(',',StringSplitOptions.RemoveEmptyEntries);
         facts=facts.Where(f=>(request.Id==null || f.Id==request.Id) && (stages.Length==0 || stages.Contains(f.Status)));
+        if(request.Service!="") facts=facts.Where(f=>f.Service==request.Service);
         var trackingSearch=request.Search.ToUpperInvariant();
         if (request.Search!="") facts=facts.Where(f=>f.Code.Contains(trackingSearch) || f.Title.Contains(request.Search) || f.Customer.Contains(request.Search) || f.Phone.Contains(request.Search));
         var rows=facts.Select(f=>new OrderInboxMatch {Fact=f,Action=

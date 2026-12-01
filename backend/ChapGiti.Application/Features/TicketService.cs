@@ -200,7 +200,7 @@ public sealed class TicketService(
         }, created: !duplicate);
     }
 
-    private object FileLimits => new { count = filePolicy.MaxFiles, bytes = filePolicy.MaxBytes };
+    private object FileLimits => new { count = filePolicy.MaxFiles, bytes = filePolicy.MaxBytes, extensions = ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.Keys };
 
     public async Task AuthorizeCreate() => await sessions.Customer();
 
@@ -225,9 +225,9 @@ public sealed class TicketService(
         {
             var file = files[position];
             var fileId = Input.NewId();
-            await storage.WriteTicketFile(fileId, file.Bytes);
+            await storage.WriteTicketFile(fileId, await file.Source.Read(filePolicy.MaxBytes));
             written.Add(fileId);
-            await repository.AddFile(new(fileId, messageId, file.Name, file.Mime, file.Bytes.Length, position, file.Digest));
+            await repository.AddFile(new(fileId, messageId, file.Name, file.Mime, file.Size, position, file.Digest));
         }
     }
 

@@ -1,4 +1,7 @@
 "use client";
+import PrintingIdentifier from "@/components/printing-identifier";
+import { displayDigits } from "@/lib/persian-digits";
+
 import Link from "next/link";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -165,9 +168,9 @@ export default function CustomerAuthForm({ next, recovery, initialMethod = "pass
           : "این قسمت را کامل و معتبر وارد کنید.");
       }}>
       {["password", "register", "request"].includes(view) && <label className="field">شماره موبایل
-        <div className="phone-input"><Smartphone size={20} aria-hidden="true" /><input name="phone" type="tel" autoComplete="tel-national" required pattern="09[0-9]{9}" maxLength={11} placeholder="09XXXXXXXXX" dir="ltr" value={phone} disabled={busy} onChange={e => setPhone(normalizeDigits(e.target.value))} /></div>
+        <div className="phone-input"><Smartphone size={20} aria-hidden="true" /><input name="phone" type="tel" autoComplete="tel-national" required pattern="[0۰٠][9۹٩][0-9۰-۹٠-٩]{9}" maxLength={11} placeholder="09XXXXXXXXX" dir="ltr" value={displayDigits(phone)} disabled={busy} onChange={e => setPhone(normalizeDigits(e.target.value))} /></div>
       </label>}
-      {view === "profile" && <><div className="auth-profile-phone"><span>شماره موبایل: <bdi>{phone}</bdi></span><button type="button" disabled={busy} className="text-link" onClick={() => switchView("register")}>شروع دوباره</button></div><div className="entry-name-grid">
+      {view === "profile" && <><div className="auth-profile-phone"><span>شماره موبایل: <PrintingIdentifier value={phone}/></span><button type="button" disabled={busy} className="text-link" onClick={() => switchView("register")}>شروع دوباره</button></div><div className="entry-name-grid">
         <label className="field">نام<input name="firstName" autoComplete="given-name" required minLength={2} maxLength={80} value={firstName} disabled={busy} onChange={e => setFirstName(e.target.value)} /></label>
         <label className="field">نام خانوادگی<input name="lastName" autoComplete="family-name" required minLength={2} maxLength={80} value={lastName} disabled={busy} onChange={e => setLastName(e.target.value)} /></label>
       </div></>}
@@ -176,8 +179,8 @@ export default function CustomerAuthForm({ next, recovery, initialMethod = "pass
       </label>}
       {(view === "profile" || view === "reset") && <NewPasswordFields purpose={view === "profile" ? "initial" : "change"} password={password} confirmation={confirmation} onPassword={setPassword} onConfirmation={setConfirmation} disabled={busy} />}
       {view === "verify" && challenge && <>
-        <p className="auth-phone">شماره موبایل: <bdi>{phone}</bdi></p>
-        <label className="field">کد تأیید<input ref={codeInput} className="otp-code-input" name="code" dir="ltr" inputMode="numeric" autoComplete="one-time-code" required pattern={"[0-9]{" + challenge.codeLength + "}"} maxLength={challenge.codeLength} value={code} onChange={e => setCode(normalizeDigits(e.target.value).replace(/[^0-9]/g, ""))} aria-describedby="otp-validity" /></label>
+        <p className="auth-phone">شماره موبایل: <PrintingIdentifier value={phone}/></p>
+        <label className="field">کد تأیید<input ref={codeInput} className="otp-code-input" name="code" dir="ltr" inputMode="numeric" autoComplete="one-time-code" required pattern={"[0-9۰-۹٠-٩]{" + challenge.codeLength + "}"} maxLength={challenge.codeLength} value={displayDigits(code)} onChange={e => setCode(normalizeDigits(e.target.value).replace(/[^0-9]/g, ""))} aria-describedby="otp-validity" /></label>
         <p id="otp-validity" className="auth-timer">{codeSeconds > 0 ? "اعتبار کد: " + codeSeconds.toLocaleString("fa-IR") + " ثانیه" : "مهلت کد تمام شده است؛ دوباره کد بگیرید."}</p>
       </>}
       {view === "reset" && <p className="auth-timer">{resetSeconds > 0 ? "مهلت تغییر رمز: " + resetSeconds.toLocaleString("fa-IR") + " ثانیه" : "مهلت تمام شده است. دوباره کد بگیرید."}</p>}

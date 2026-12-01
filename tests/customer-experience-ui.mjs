@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { pdfFixture } from "./pdf-fixture.mjs";
 import { writeFileSync } from "node:fs";
+import { displayDigits } from "../frontend/lib/persian-digits.ts";
 import { formatToman } from "../frontend/lib/money.ts";
 
 // Called by the existing browser harness: all data and SMS live in TestApiHost.
@@ -41,18 +42,18 @@ export async function customerExperienceChecks({ browser, base, control, check, 
       await page.locator("form [role=alert]").textContent() === missingMessage && await registrationLink.isVisible(),
       "unknown mobile login displays the exact account-not-found message from its structured API code");
     await page.locator("form [role=alert]").getByRole("link", { name: "ثبت‌نام کنید", exact: true }).click();
-    verify(await page.locator("input[name=phone]").inputValue() === phone && await page.locator("input[name=password]").count() === 0 &&
+    verify(await page.locator("input[name=phone]").inputValue() === displayDigits(phone) && await page.locator("input[name=password]").count() === 0 &&
       !new URL(page.url()).searchParams.has("phone") && otpRequests === 0,
       "the error registration link retains the normalized mobile without password fields, navigation PII or OTP requests");
     await page.locator(".auth-methods").getByRole("button", { name: "ورود", exact: true }).click();
     await registrationLink.click();
-    verify(await page.locator("input[name=phone]").inputValue() === phone && await page.locator("input[name=password]").count() === 0,
+    verify(await page.locator("input[name=phone]").inputValue() === displayDigits(phone) && await page.locator("input[name=password]").count() === 0,
       "the permanent registration link also opens registration with the entered mobile prefilled");
     verify(await page.locator("form input").count() === 1 && await page.locator("input[name=phone]").isVisible(), "registration starts with a mobile-only form");
     await page.locator("input[name=phone]").fill("۰۹۰۰۰۰۰۰۸۲۶");
     await page.getByRole("button", { name: "ادامه ثبت‌نام", exact: true }).click();
     await page.locator("input[name=password]").waitFor();
-    verify(await page.locator("input[name=phone]").inputValue() === "09000000826" && await page.locator("input[name=firstName]").count() === 0 && otpRequests === 0,
+    verify(await page.locator("input[name=phone]").inputValue() === displayDigits("09000000826") && await page.locator("input[name=firstName]").count() === 0 && otpRequests === 0,
       "existing normalized mobile numbers return to password login without sending OTP or showing a duplicate profile");
     await page.locator("input[name=password]").fill("Wrong.Experience@1");
     const incorrectResponse = page.waitForResponse(response => response.url().endsWith("/api/customer/login") && response.request().method() === "POST");
@@ -111,7 +112,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
     const registrationGrant = await verifiedResponse.json();
     await page.locator("input[name=firstName]").waitFor();
     verify(registrationGrant.phone === phone && typeof registrationGrant.registrationToken === "string" &&
-      await page.locator(".auth-profile-phone").innerText().then(text => text.includes(phone)) &&
+      await page.locator(".auth-profile-phone").innerText().then(text => text.includes(displayDigits(phone))) &&
       (await context.cookies()).every(cookie => !cookie.name.startsWith("giti_")),
       "verified OTP issues a grant and reveals profile completion without creating an authenticated session");
     await page.locator("input[name=firstName]").fill("مشتری");
@@ -135,7 +136,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
     await page.locator(".auth-success").getByRole("button", { name: "ورود", exact: true }).click();
     const passwordInput = page.locator("input[name=password]");
     await passwordInput.waitFor();
-    verify(await page.locator("input[name=phone]").inputValue() === phone && await page.locator("input[name=confirmation]").count() === 0,
+    verify(await page.locator("input[name=phone]").inputValue() === displayDigits(phone) && await page.locator("input[name=confirmation]").count() === 0,
       "regression: the success action opens a fresh login form without page reload or stale registration fields");
     await passwordInput.fill(password);
     const beforeLogin = loginRequests;
@@ -183,7 +184,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
       "the order-card action opens owned details with public history and aggregate prices only");
     await page.goto(base + "/account/orders/" + confirmed.id);
     await activeOrder.waitFor();
-    verify(await activeOrder.getByRole('list',{name:'مراحل سفارش'}).locator('[aria-current="step"]').innerText().then(text => text === "در صف / حال چاپ") && (await activeOrder.locator(".confirmed-order-price").innerText()).includes("246,800"), "confirmed order details show the current production step and final price");
+    verify(await activeOrder.getByRole('list',{name:'مراحل سفارش'}).locator('[aria-current="step"]').innerText().then(text => text === "در صف / حال چاپ") && (await activeOrder.locator(".confirmed-order-price").innerText()).includes("۲۴۶٬۸۰۰"), "confirmed order details show the current production step and final price");
     await page.goto(base + "/account/orders/" + cancelled.id);
     await activeOrder.locator(".order-cancelled").waitFor();
     verify(await activeOrder.locator(".order-cancelled").isVisible() && await activeOrder.getByRole("list",{name:"مراحل سفارش"}).count() === 0, "cancelled orders have a dedicated state without inventing a production transition");
@@ -203,7 +204,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
     await page.getByRole("complementary").getByText(formatToman(quote.total), {exact:true}).waitFor();
     verify(await page.locator(".quote-panel .quote-row").count() === 0 && await page.locator(".quote-panel .quote-total strong").innerText() === formatToman(quote.total), "the order form preserves the total and hides cost breakdowns consistently");
     await page.locator("input[name=title]").fill("سفارش آزمون تجربه مشتری");
-    await page.getByLabel(/فایل متن و جلد را انتخاب کنید/).setInputFiles({name:"book.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
+    await page.getByLabel("فایل‌های درخواست چاپ",{exact:true}).setInputFiles({name:"book.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
     await page.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();
     const creation = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/orders"));
     await page.getByRole("button", { name: "ارسال درخواست چاپ", exact: true }).click();
@@ -271,7 +272,7 @@ export async function customerExperienceChecks({ browser, base, control, check, 
     verify(await reverify.isVisible() && await publicPage.locator(".auth-success").count() === 0,
       "expired registration grants show an actionable reverification path instead of completing an account");
     await reverify.click();
-    verify(await publicPage.locator("input[name=phone]").inputValue() === "09188888885" &&
+    verify(await publicPage.locator("input[name=phone]").inputValue() === displayDigits("09188888885") &&
       await publicPage.locator("input[name=firstName],input[name=password]").count() === 0,
       "reverification discards the expired profile/grant while retaining the mobile number");
     writeFileSync(".qa/customer-experience-ui-result.json", JSON.stringify({ checks, database: "memory only", realSms: false, published: false }, null, 2));

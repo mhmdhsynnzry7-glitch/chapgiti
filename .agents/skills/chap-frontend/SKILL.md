@@ -48,4 +48,4 @@ Use one authenticated identity-keyed provider per customer/admin layout, with in
 
 Follow the current workflow and support rules in root AGENTS.md. Automated tests use isolated data and mocked delivery. Apply reviewed Development migrations only through the guarded project runner after target verification and a verified backup. Publish editorial content in Development only when the owner authorizes it through the existing administrator API.
 
-- Keep eight customer estimate rows, the full profile name, Persian native validation and route-driven list/detail navigation. Test RTL focus, refresh, stale-order reconciliation and paginated notification bells at phone, tablet and desktop widths.
+- Keep seven customer estimate rows, the full profile name, Persian native validation and route-driven list/detail navigation. Test RTL focus, refresh, stale-order reconciliation and paginated notification bells at phone, tablet and desktop widths.

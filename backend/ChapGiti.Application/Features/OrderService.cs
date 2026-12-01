@@ -23,6 +23,8 @@ public sealed class OrderService(
     OrderViewService views,
     ChapGiti.Application.Orders.IOrderInboxRepository inbox)
 {
+    public async Task AuthorizeIntake() => await sessions.Customer();
+
     public async Task<UseCaseResult> Quote(JsonObject body)
     {
         await sessions.Customer();
@@ -32,7 +34,7 @@ public sealed class OrderService(
         return UseCaseResult.Json(await tariffs.Estimate(pricing, pricing.Validate(body)));
     }
 
-    public async Task<UseCaseResult> Create(JsonObject body, IUploadContent? initialFile = null)
+    public async Task<UseCaseResult> Create(JsonObject body, IReadOnlyList<IUploadContent>? initialFiles = null)
     {
         await sessions.Limit("orders", 12);
         var customer = (await sessions.Customer())!;
@@ -40,6 +42,7 @@ public sealed class OrderService(
         var title = Input.Text(body, "title", 2, 160);
         var service = Input.Text(body, "service", 0, 60, "book-printing");
         var notes = Input.Text(body, "notes", 0, 3000);
+        var address = Input.Text(body, "deliveryAddress", 0, 1000);
         var email = Input.Text(body, "email", 0, 254);
         if (email != "" && !Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
             throw new UseCaseException(ErrorKind.Invalid, "ایمیل معتبر نیست.");
@@ -54,23 +57,22 @@ public sealed class OrderService(
         spec.Remove("primaryFileId");
         if (body["termsAccepted"] is not JsonValue consent || !consent.TryGetValue<bool>(out var accepted) || !accepted)
             throw new UseCaseException(ErrorKind.Invalid, "پذیرش شرایط ثبت سفارش و حریم خصوصی الزامی است.", code: "ORDER_TERMS_REQUIRED");
-        var requiredPdf = submission.RequiresPdf(service);
-        var prepared = initialFile == null ? null : await pdfs.Prepare(initialFile);
-        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(new JsonObject
+        var prepared = await submission.Prepare(service, initialFiles ?? []);
+        var fingerprintData = new JsonObject
         {
-            ["title"] = title,
-            ["service"] = service,
-            ["notes"] = notes,
-            ["email"] = email,
-            ["spec"] = spec.DeepClone(),
-            ["initialFileHash"] = prepared == null ? null : Convert.ToHexString(SHA256.HashData(prepared.Bytes)),
-            ["initialFileName"] = prepared?.Name
-        }.ToJsonString())));
+            ["title"] = title, ["service"] = service, ["notes"] = notes, ["email"] = email,
+            ["spec"] = spec.DeepClone(), ["initialFileHash"] = prepared[0].Digest, ["initialFileName"] = prepared[0].Name
+        };
+        if (prepared.Count > 1)
+            fingerprintData["moreFiles"] = System.Text.Json.JsonSerializer.SerializeToNode(prepared.Skip(1).Select(f=>new { f.Name, f.Digest }));
+        if (address.Length > 0) fingerprintData["deliveryAddress"] = address;
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprintData.ToJsonString())));
         var id = Input.Id(body);
         string code = "";
         var eventId = Input.NewId();
         var created = Input.Now();
         long total = 0;
+        bool manualEstimate = false;
         var written = new List<string>();
         Dictionary<string, object?>? old;
         try
@@ -86,20 +88,25 @@ public sealed class OrderService(
                     throw new UseCaseException(ErrorKind.Conflict, "شناسه درخواست قبلاً استفاده شده است.");
                 return existing;
             }
-            if (requiredPdf && prepared == null)
-                throw new UseCaseException(ErrorKind.Invalid,
-                "برای ثبت این خدمت ابتدا فایل PDF معتبر را انتخاب کنید.", code: "ORDER_PDF_REQUIRED");
+            await submission.ValidateNewIntake(service,prepared.Count);
             await catalog.LockForSubmission();
             await catalog.ValidateSelections(spec);
             var currentPricing = await catalog.Pricing();
             spec = currentPricing.Validate(spec);
-            var quote = await tariffs.Estimate(currentPricing, spec, includeSnapshot: true);
-            total = quote["total"]!.GetValue<long>();
+            JsonObject? quote;
+            try { quote = await tariffs.Estimate(currentPricing, spec, includeSnapshot: true); }
+            catch (UseCaseException error) when (service=="booklet-printing" &&
+                error.Code is "CUT_TARIFF_NOT_CONFIGURED" or "CUT_TARIFF_APPROVAL_REQUIRED" or "FINISHING_TARIFF_NOT_CONFIGURED")
+            { quote = null; }
+            total = quote?["total"]?.GetValue<long>() ?? 0;
             var saved = (JsonObject)spec.DeepClone();
             saved["catalogSnapshot"] = await catalog.Snapshot(spec);
             saved["customerNotes"] = notes;
-            saved["priceBreakdown"] = quote.DeepClone();
-            saved["requiresPdf"] = requiredPdf;
+            if (quote != null) saved["priceBreakdown"] = quote.DeepClone();
+            else { saved["manualEstimate"] = true; manualEstimate = true; }
+            saved["deliveryAddress"] = address;
+            saved["requestRevision"] = 1;
+            saved["requiresPdf"] = true; // Final production still requires a reviewed PDF.
             saved["termsAcceptedAt"] = created;
             saved["submissionFingerprint"] = fingerprint;
             for (var attempt=0; attempt<5; attempt++)
@@ -109,12 +116,12 @@ public sealed class OrderService(
                 if (attempt==4) throw new UseCaseException(ErrorKind.Unavailable,"ساخت کد پیگیری انجام نشد. دوباره تلاش کنید.");
             }
             await repository.InsertOrder(id, code, customer.Str("first_name") + " " + customer.Str("last_name"), customer.Str("phone"), email, title, service, saved.ToJsonString(), total, created, customer.Str("id"));
-            if (prepared != null)
+            foreach (var input in prepared)
             {
-                var primary = await pdfs.Save(id, prepared, null, written);
-                saved["primaryFileId"] = primary.Id;
-                await correctionRepository.SaveSpecification(id, saved.ToJsonString());
+                var file = await pdfs.SaveInput(id, input, written);
+                if (input.Mime == "application/pdf" && saved["primaryFileId"] == null) saved["primaryFileId"] = file.Id;
             }
+            await correctionRepository.SaveSpecification(id, saved.ToJsonString());
             await repository.InsertInitialEvent(eventId, id, created);
             await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.RequestCreated, eventId, id, customer.Str("id"), ToAdministrators: true));
             return null;
@@ -126,15 +133,59 @@ public sealed class OrderService(
             {
                 id = old["id"],
                 code = old["code"],
-                estimate = old["estimate"]
+                estimate = JsonNode.Parse(old.Str("spec"))?["manualEstimate"]?.GetValue<bool>() == true ? null : old["estimate"]
             });
         await sms.Notify(id, code, customer.Str("phone"), "new", eventId);
         return UseCaseResult.Json(new
         {
             id,
             code,
-            estimate = total
+            estimate = (long?)(manualEstimate ? null : total)
         }, created: true);
+    }
+
+    public async Task<UseCaseResult> EditRequest(string id, JsonObject body, bool administrator)
+    {
+        var actor = administrator ? (await sessions.Admin())! : (await sessions.Customer())!;
+        if(body.Any(field=>field.Key is not ("title" or "deliveryAddress" or "notes" or "version")))
+            throw new UseCaseException(ErrorKind.Invalid, "فقط مشخصات درخواست قابل ویرایش است.");
+        var title=Input.Text(body,"title",2,160);
+        var address=Input.Text(body,"deliveryAddress",0,1000);
+        var notes=Input.Text(body,"notes",0,3000);
+        var version=Input.Number(body,"version",1,int.MaxValue);
+        await unitOfWork.Transaction(async () =>
+        {
+            var order=await adminOrders.LockOrder(id);
+            if(order==null || !administrator && order.Str("customer_id")!=actor.Str("id"))
+                throw new UseCaseException(ErrorKind.NotFound,"سفارش پیدا نشد.");
+            if(order.Num("version")!=version)
+                throw new UseCaseException(ErrorKind.Conflict,"سفارش تغییر کرده است. نسخهٔ جدید را دریافت کنید.",code:"ORDER_VERSION_CONFLICT");
+            var status=order.Str("status");
+            if(status is not ("new" or "review" or "awaiting_customer_approval") ||
+                (await proposals.History(id)).Any(q=>q.Str("state")=="accepted"))
+                throw new UseCaseException(ErrorKind.Conflict,"ویرایش مستقیم پس از تأیید یا بسته‌شدن درخواست مجاز نیست.",code:"ORDER_EDIT_CLOSED");
+            var spec=JsonNode.Parse(order.Str("spec"))!.AsObject();
+            var old=new JsonObject {["title"]=order.Str("title"),["deliveryAddress"]=spec["deliveryAddress"]?.ToString()??"",["notes"]=spec["customerNotes"]?.ToString()??""};
+            var updated=new JsonObject {["title"]=title,["deliveryAddress"]=address,["notes"]=notes};
+            if(JsonNode.DeepEquals(old,updated)) return false;
+            var revision=(spec["requestRevision"]?.GetValue<int>()??1)+1;
+            var now=Input.Now();
+            var role=administrator?"admin":"customer";
+            var history=spec["requestEdits"] as JsonArray;
+            if(history==null) spec["requestEdits"]=history=new JsonArray();
+            history.Add(new JsonObject {["revision"]=revision,["at"]=now,["actor"]=role+":"+actor.Str("id"),["before"]=old,["after"]=updated});
+            spec["deliveryAddress"]=address; spec["customerNotes"]=notes; spec["requestRevision"]=revision;
+            if(status=="awaiting_customer_approval")
+            {
+                await proposals.SupersedeSentQuotes(id);
+                status="review";
+            }
+            if(await repository.UpdateRequest(id,version,title,spec.ToJsonString(),status,now)!=1)
+                throw new UseCaseException(ErrorKind.Conflict,"سفارش هم‌زمان تغییر کرده است.",code:"ORDER_VERSION_CONFLICT");
+            await adminOrders.InsertEvent(Input.NewId(),id,status,"مشخصات درخواست ویرایش شد.",role,now);
+            return true;
+        });
+        return UseCaseResult.Json(new { ok=true });
     }
 
     public async Task<UseCaseResult> Track(JsonObject body)
@@ -149,13 +200,13 @@ public sealed class OrderService(
         return await TrackingResult(order);
     }
 
-    public async Task<UseCaseResult> CustomerOrders(int page, int pageSize, string group = "", string attention = "")
+    public async Task<UseCaseResult> CustomerOrders(int page, int pageSize, string group = "", string attention = "", string service = "")
     {
         var customer = (await sessions.Customer())!;
         if (page is < 1 or > 100000 || pageSize is < 1 or > 50)
             throw new UseCaseException(ErrorKind.Invalid, "شماره صفحه یا تعداد سفارش‌ها معتبر نیست.");
         var statuses = OrderGroups.StatusFilter(group);
-        var result = await inbox.Page(new(new("customer",customer.Str("id")),statuses,"",attention,(page-1)*pageSize,pageSize));
+        var result = await inbox.Page(new(new("customer",customer.Str("id")),statuses,"",attention,(page-1)*pageSize,pageSize,Service:service));
         return UseCaseResult.Json(new
         {
             items = result.Items,
@@ -182,7 +233,7 @@ public sealed class OrderService(
         // Historical pricing breakdown and internal/admin fields remain private.
         var saved = JsonNode.Parse(order.Str("spec")) as JsonObject;
         var specification = new JsonObject();
-        foreach (var key in new[] { "pages", "quantity", "size", "paper", "color", "binding", "details", "customerNotes", "requiresPdf", "catalogSnapshot" })
+        foreach (var key in new[] { "pages", "quantity", "size", "paper", "color", "binding", "details", "customerNotes", "requiresPdf", "catalogSnapshot", "deliveryAddress", "requestRevision", "manualEstimate" })
             if (saved?[key] != null)
                 specification[key] = saved[key]!.DeepClone();
         var finalConditions = OrderProductionReadiness.CurrentConditions(order, (await correctionRepository.Corrections(id)).LastOrDefault());
@@ -192,6 +243,7 @@ public sealed class OrderService(
             foreach (var key in new[]{"issuedBy","acceptedBy","acceptanceId","specificationVersion"})
                 finalConditions.Remove(key);
         }
+        if(saved?["manualEstimate"]?.GetValue<bool>()==true) order["estimate"]=null;
         order.Remove("spec");
         await AddCustomerAttention(order, customerId);
         return UseCaseResult.Json(new
@@ -201,6 +253,7 @@ public sealed class OrderService(
             events = await repository.TrackingEvents(id),
             specification,
             requiresBinding = OrderWorkflow.RequiresBinding(saved ?? new JsonObject()),
+            maxFileSize = submission.MaxFileSize,
             files = (await correctionRepository.Files(id)).Select(file => new { file.Id, file.Name, file.Size, created_at = file.CreatedAt, file.RevisionId, file.FileVersion }),
             quotesAvailable = await proposals.Available(),
             quotes = await proposals.History(id),
@@ -212,12 +265,12 @@ public sealed class OrderService(
         });
     }
 
-    public async Task<UseCaseResult> Download(string id, bool preview = false)
+    public async Task<UseCaseResult> Download(string id)
     {
         var customer = (await sessions.Customer())!;
         var file = await repository.FindOwnedFile(id, customer.Str("id"))
             ?? throw new UseCaseException(ErrorKind.NotFound, "فایل پیدا نشد.");
-        return UseCaseResult.File(await files.ReadPdf(file.Str("object_key")), "application/pdf", preview ? null : file.Str("name"), sandbox: true);
+        return UseCaseResult.File(await files.ReadPdf(file.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(file.Str("name")).ToLowerInvariant(), "application/octet-stream"), file.Str("name"), sandbox: true);
     }
 
     private async Task AddCustomerAttention(Dictionary<string,object?> order,string customerId)
@@ -229,6 +282,7 @@ public sealed class OrderService(
     private async Task<UseCaseResult> TrackingResult(Dictionary<string, object?> order)
     {
         var spec = JsonNode.Parse(order.Str("spec")) as JsonObject ?? new JsonObject();
+        if(spec["manualEstimate"]?.GetValue<bool>()==true) order["estimate"]=null;
         order.Remove("spec");
         return UseCaseResult.Json(new
         {

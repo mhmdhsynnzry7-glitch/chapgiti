@@ -1,4 +1,5 @@
 "use client";
+import PrintingIdentifier from "@/components/printing-identifier";
 import { PageSizeControl } from "./management-table";
 import TicketTable from "./ticket-table";
 import Pagination from "./pagination";
@@ -53,7 +54,7 @@ function TicketComposer({ order, consultation, limits, orderLinksAvailable = fal
   return <form id="new-ticket" className="panel ticket-composer" aria-busy={busy} onSubmit={submit}>
     <div className="panel-title"><h2>تیکت جدید</h2><span>پرسش یا درخواستت را اینجا بنویس.</span></div>
     {consultation && <p className="notice">درخواست مشاوره دربارهٔ {consultation}؛ پاسخ در همین حساب قابل پیگیری است.</p>}
-    {order ? <><label className="field">نوع درخواست<select disabled={busy} value={linked ? "order" : "general"} onChange={event=>{setLinked(event.target.value === "order"); changed();}}><option value="order">درباره سفارش انتخاب‌شده</option><option value="general">درخواست عمومی</option></select></label>{linked && <p className="notice">{order.title} · <bdi>{order.code}</bdi></p>}</> : <p>درخواست عمومی؛ برای گفتگوی مربوط به سفارش، از <Link prefetch={false} href="/account/orders">سفارش‌های من</Link> وارد جزئیات سفارش شوید.</p>}
+    {order ? <><label className="field">نوع درخواست<select disabled={busy} value={linked ? "order" : "general"} onChange={event=>{setLinked(event.target.value === "order"); changed();}}><option value="order">درباره سفارش انتخاب‌شده</option><option value="general">درخواست عمومی</option></select></label>{linked && <p className="notice">{order.title} · <PrintingIdentifier value={order.code}/></p>}</> : <p>درخواست عمومی؛ برای گفتگوی مربوط به سفارش، از <Link prefetch={false} href="/account/orders">سفارش‌های من</Link> وارد جزئیات سفارش شوید.</p>}
     {linked && !orderLinksAvailable && <p role="status" className="notice">اتصال گفتگو به سفارش هنوز روی این سرور فعال نشده است. می‌توانید درخواست عمومی ثبت کنید.</p>}
     <label className="field">موضوع تیکت<input onChange={changed} disabled={busy} name="subject" required minLength={3} maxLength={160} defaultValue={consultation ? "مشاوره: " + consultation : ""} placeholder="مثلاً راهنمای آماده‌سازی فایل چاپ" /></label>
     <label className="field">متن درخواست<textarea onChange={changed} disabled={busy} name="message" required minLength={10} maxLength={5000} rows={6} placeholder="جزئیات را بنویسید تا دقیق‌تر راهنمایی‌تان کنیم." /></label>

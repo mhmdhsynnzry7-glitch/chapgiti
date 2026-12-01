@@ -15,7 +15,9 @@ internal sealed class AdminOrderRepository(SqlStore db) : IAdminOrderRepository
     private IQueryable<Models.Order> Search(string status,string search,string pattern) => Orders.Where(o=>(status==""||o.Status==status)&&(search==""||EF.Functions.Like(o.Customer,pattern)||EF.Functions.Like(o.Title,pattern)||EF.Functions.Like(o.Code,pattern)||EF.Functions.Like(o.Phone,pattern)));
     public Task<List<Dictionary<string,object?>>> SearchOrders(string status,string search,string pattern,int offset,int limit, bool oldestFirst = false) => (oldestFirst ? Search(status,search,pattern).OrderBy(o=>o.CreatedAt).ThenBy(o=>o.Id) : Search(status,search,pattern).OrderByDescending(o=>o.CreatedAt).ThenByDescending(o=>o.Id)).Skip(offset).Take(limit).Select(o=>new{o.Id,o.Code,o.Customer,o.Phone,o.Title,o.Status,o.Estimate,o.FinalPrice,o.CreatedAt}).Rows(db.Context);
     public async Task<Dictionary<string,object?>?> CountOrders(string status,string search,string pattern) => new(){["count"]=await Search(status,search,pattern).CountAsync()};
-    public Task<List<Dictionary<string,object?>>> ExportOrders() => Orders.OrderByDescending(o=>o.CreatedAt).Take(10000).Select(o=>new{o.Code,o.Customer,o.Phone,o.Title,o.Status,o.Estimate,o.FinalPrice,o.CreatedAt}).Rows(db.Context);
+    public Task<List<Dictionary<string,object?>>> ExportOrders() => Orders.Where(o=>o.Status=="printing")
+        .OrderBy(o=>o.CreatedAt).ThenBy(o=>o.Id)
+        .Select(o=>new { o.Code, o.Customer, o.Title, o.Service, o.CreatedAt, o.Spec }).Rows(db.Context);
     public Task<Dictionary<string,object?>?> FindOrder(string id) => Orders.Where(o=>o.Id==id).FirstRow(db.Context);
     public Task<Dictionary<string,object?>?> LockOrder(string id) => db.One("SELECT * FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE id=@p0",id);
     public Task<bool> SupportsOrderNotes() => db.SupportsOrderNotes();

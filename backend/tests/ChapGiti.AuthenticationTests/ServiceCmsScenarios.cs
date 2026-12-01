@@ -22,7 +22,7 @@ internal static class ServiceCmsScenarios
             return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
         var original=await Send(guest,"GET","public/services");
-        check(original.AsArray().Count==6&&original.AsArray().All(s=>s!["active"]!.GetValue<bool>()),"all six original service contents are available before the first CMS write");
+        check(original.AsArray().Count==7&&original.AsArray().All(s=>s!["active"]!.GetValue<bool>()),"original services and booklet printing are available before the first CMS write");
         await Send(guest,"GET","admin/services",status:401);
         await Send(guest,"POST","admin/services",new{},401);
         await Send(admin,"POST","auth/login",new{username="admin",password=AuthFixture.Password});
@@ -31,8 +31,8 @@ internal static class ServiceCmsScenarios
         body["displayOrder"]=0;body["active"]=false;
         var ratesBefore=host.Data.Settings.GetValueOrDefault("rates");
         var saved=await Send(admin,"POST","admin/services",body,201);var id=saved["id"]!.ToString();
-        check((await Send(admin,"GET","admin/services")).AsArray().Count==7&&host.Data.Settings.ContainsKey("services"),"first CMS create persists the entire preserved catalog under only Settings.services");
-        check((await Send(guest,"GET","public/services")).AsArray().Count==6,"draft services never leak into the public list");
+        check((await Send(admin,"GET","admin/services")).AsArray().Count==8&&host.Data.Settings.ContainsKey("services"),"first CMS create persists the entire preserved catalog under only Settings.services");
+        check((await Send(guest,"GET","public/services")).AsArray().Count==7,"draft services never leak into the public list");
         await Send(guest,"GET","public/services/cms-new-service",status:404);
         await Send(admin,"POST","admin/services",body,409);
         var draft=saved["service"]!.DeepClone().AsObject();draft.Remove("id");draft.Remove("aliases");draft["active"]=true;draft["slug"]="cms-renamed-service";
@@ -60,7 +60,7 @@ internal static class ServiceCmsScenarios
         var failing=body.DeepClone().AsObject();failing["slug"]="rolled-back-service";await Send(admin,"POST","admin/services",failing,409);
         check(host.Data.Settings["services"]==settingsBefore&&host.Data.Settings.GetValueOrDefault("rates")==ratesBefore,"failed service save rolls back and never changes tariffs");
         var bootstrap=await Send(guest,"GET","public/bootstrap");
-        check(bootstrap["services"]!.AsArray().Count==7,"bootstrap carries the same published catalog for server-rendered consumers");
+        check(bootstrap["services"]!.AsArray().Count==8,"bootstrap carries the same published catalog for server-rendered consumers");
         check(host.Fixture.Sender.Sends==0,"services CMS tests never send SMS");
     }
 }

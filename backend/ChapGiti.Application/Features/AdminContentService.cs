@@ -5,6 +5,7 @@ public sealed class AdminContentService(
     IUnitOfWork unitOfWork,
     SessionService sessions,
     ContentService content,
+    OrderSubmissionPolicy uploads,
     IContentDefaults defaults,
     IPrivateFileStore files,
     ISmsNotifier sms)
@@ -17,6 +18,7 @@ public sealed class AdminContentService(
             site = await content.Read("site", "settings"),
             rates = new JsonObject(stored.Where(entry => !CutTariff.Keys.Contains(entry.Key))
                 .Select(entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone()))),
+            orderFileMinimums = (await uploads.All()).ToDictionary(p=>p.Key,p=>p.Value.MinimumFiles),
             orderRequirements = await content.OrderRequirements(),
             sms = sms.Availability
         });
@@ -58,6 +60,7 @@ public sealed class AdminContentService(
         if (saved["email"]!.GetValue<string>() != "" && !Regex.IsMatch(saved["email"]!.GetValue<string>(), @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
             throw new UseCaseException(ErrorKind.Invalid, "ایمیل معتبر نیست.");
         var prices=finishing!=null ? ValidatedRates(finishing,true) : rates!=null ? ValidatedRates(rates,false) : new JsonObject();
+        var fileMinimums = body.ContainsKey("orderFileMinimums") ? OrderSubmissionPolicy.ValidateMinimums(body["orderFileMinimums"]) : null;
         var orderRequirements = body.ContainsKey("orderRequirements") ? OrderSubmissionPolicy.Validate(body["orderRequirements"]) : null;
         await unitOfWork.Transaction(async () =>
         {
@@ -69,6 +72,7 @@ public sealed class AdminContentService(
                     : existing[platform]?.DeepClone();
             await content.Save("site", saved);
             if (prices.Count > 0) await MergeRates(prices);
+            if (fileMinimums != null) await content.Save("orderFileMinimums", fileMinimums);
             if (orderRequirements != null) await content.Save("orderRequirements", orderRequirements);
             return true;
         });

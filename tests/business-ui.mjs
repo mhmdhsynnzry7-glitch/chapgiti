@@ -1,3 +1,4 @@
+import {normalizeDigits} from "../frontend/lib/persian-digits.ts";
 import { formatToman } from "../frontend/lib/money.ts";
 
 // This module runs only inside modernization-ui's isolated in-memory API host.
@@ -31,15 +32,15 @@ export async function businessChecks({ page, base, check, control }) {
   check(await page.getByRole("button", { name: "اتصال ملی‌پیامک", exact: true }).count() === 0 && await page.getByRole("link", { name: "گزارش پیامک", exact: true }).count() === 0 && await page.getByRole("link", { name: "تاریخچه فعالیت کاربران", exact: true }).isVisible(), "SMS navigation is replaced with distinct customer activity while provider settings stay private");
   await page.getByRole("heading", { name: "تعرفه خدمات تکمیلی", exact: true }).waitFor();
   check(await page.locator('input[aria-label^="تعرفه "]').count() === 15, "all fifteen authoritative finishing tariffs have numeric administrator inputs");
-  const gold = page.getByRole("spinbutton", { name: "تعرفه طلاکوب", exact: true });
-  const prior = Number(await gold.inputValue());
+  const gold = page.getByRole("textbox", { name: "تعرفه طلاکوب", exact: true });
+  const prior = Number(normalizeDigits(await gold.inputValue()));
   await gold.fill(String(prior + 123));
   check((await gold.locator("..").innerText()).includes(formatToman(prior + 123)), "tariff editing retains a numeric input and displays grouped toman with its per-book unit");
   const saved = page.waitForResponse(r => r.url().endsWith("/api/admin/settings") && r.request().method() === "PUT");
   await page.getByRole("button", { name: "ذخیره خدمات تکمیلی", exact: true }).click();
   check((await saved).status() === 200, "administrator can explicitly save a finishing tariff in isolated data");
   await page.reload(); await page.getByRole("button", { name: "تعرفه‌های چاپ", exact: true }).click();
-  check(Number(await gold.inputValue()) === prior + 123, "saved finishing tariff survives a fresh settings request");
+  check(Number(normalizeDigits(await gold.inputValue())) === prior + 123, "saved finishing tariff survives a fresh settings request");
   // Restore only the isolated test fixture; never contacts operational settings.
   await gold.fill(String(prior));
   const restored = page.waitForResponse(r => r.url().endsWith("/api/admin/settings") && r.request().method() === "PUT");

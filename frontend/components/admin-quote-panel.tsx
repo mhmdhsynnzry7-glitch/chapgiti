@@ -34,7 +34,7 @@ export default function AdminQuotePanel({data,opened,onSaved}:{data:AdminOrderDe
     {!data.quotesAvailable && <p className="notice">پیشنهاد قیمت هنوز روی این سرور فعال نشده است؛ migration 006 باید جداگانه تأیید و اجرا شود.</p>}
     {data.quotesAvailable && !data.quotes?.some(quote => quote.state === "accepted") && reviewable && order.status==="review" && <form onSubmit={event=>void submit(event)} aria-busy={busy}>
       <h3>ارسال پیشنهاد قیمت</h3>
-      <p>فایل این پیشنهاد · <a href={"/api/admin/files/"+fileId+"?preview=true"} target="_blank" rel="noreferrer">{data.files.find(f=>f.id===fileId)?.name}</a></p>
+      <p>فایل این پیشنهاد · <a href={"/api/admin/files/"+fileId} download>{data.files.find(f=>f.id===fileId)?.name}</a></p>
       <label className="field">مبلغ پیشنهادی (تومان)<TomanInput value={amount} change={setAmount} required /></label>
       <label className="field">خدمات شامل قیمت<textarea aria-label="خدمات شامل قیمت" required minLength={2} maxLength={3000} value={scope} onChange={e=>setScope(e.target.value)} /></label>
       <details><summary>توضیحات اختیاری قیمت</summary>

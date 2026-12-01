@@ -74,7 +74,7 @@ internal static class SupportAttachmentChecks
         check((int)invalid.StatusCode==400 && (await invalid.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.ToString()=="TICKET_ATTACHMENT_INVALID_TYPE","mismatched attachment is rejected before storage");
         using var many=await Post(owner,ticket,Guid.NewGuid().ToString(),"photo.png",png,4);
         check((int)many.StatusCode==400,"attachment count limit applies");
-        using var oversized=await Post(owner,ticket,Guid.NewGuid().ToString(),"large.png",new byte[4*1024*1024+1]);
+        using var oversized=await Post(owner,ticket,Guid.NewGuid().ToString(),"large.png",new byte[ChapGiti.Domain.Printing.PrivateDocumentFormat.MaxBytes+1]);
         check((int)oversized.StatusCode==413,"per-file size limit applies on the server");
         using var response=await Post(admin,adminTicket,Guid.NewGuid().ToString(),"answer.png",png);
         check((int)response.StatusCode==201,"administrator can attach a private response");

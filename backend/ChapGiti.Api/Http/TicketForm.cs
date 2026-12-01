@@ -38,8 +38,7 @@ internal static class TicketForm
             throw new UseCaseException(ErrorKind.UnsupportedMedia, "پیوست را در فرم ارسال کنید.");
         var cancellation = request.HttpContext.RequestAborted;
         var form = await request.ReadFormAsync(cancellation);
-        if (form.Files.Count == 0)
-            throw new UseCaseException(ErrorKind.Invalid, "یک پیوست انتخاب کنید.");
+        if(form.Files.Any(file=>file.Name!="files")) throw new UseCaseException(ErrorKind.Invalid,"نام فیلد پیوست معتبر نیست.");
         return (form, form.Files.Select(f => (IUploadContent)new FormUploadContent(f, cancellation)).ToList());
     }
 }

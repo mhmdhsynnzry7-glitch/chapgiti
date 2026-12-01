@@ -12,7 +12,7 @@ const labels:Record<OrderCorrection["state"],string>={requested:"در انتظا
 const time=(value:string)=>new Date(value).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"});
 export function CorrectionHistory({items,files,admin=false}:{items:OrderCorrection[];files:OrderFile[];admin?:boolean}) {
   if(!items.length)return null;
-  const link=(id?:string|null)=>{const file=files.find(f=>f.id===id);return file?<a href={(admin?"/api/admin/files/":"/api/customer/files/")+file.id+"?preview=true"} target="_blank" rel="noopener noreferrer" aria-label={"نمایش "+file.name+" (در برگهٔ جدید)"}>{file.name}{file.fileVersion?" · نسخهٔ "+file.fileVersion.toLocaleString("fa-IR"):""}</a>:null;};
+  const link=(id?:string|null)=>{const file=files.find(f=>f.id===id);return file?<a href={(admin?"/api/admin/files/":"/api/customer/files/")+file.id} download aria-label={"دانلود "+file.name}>{file.name}{file.fileVersion?" · نسخهٔ "+file.fileVersion.toLocaleString("fa-IR"):""}</a>:null;};
   return <section className="correction-history" aria-label="تاریخچهٔ اصلاحیه‌ها"><h3>تاریخچهٔ اصلاحیه‌ها</h3><ol>{[...items].reverse().map(c=><li key={c.id} data-correction-id={c.id}>
     <details open={c.id===items.at(-1)?.id}><summary className="correction-heading"><strong>اصلاحیهٔ {c.revision.toLocaleString("fa-IR")}</strong><span className={"status-badge correction-"+c.state}>{labels[c.state]}</span></summary>
     <p className="correction-text">{c.requestText}</p><p>{c.requiresNewPdf?"ارسال PDF اصلاح‌شده الزامی است؛ فایل قبلی کافی نیست.":"PDF جدید برای این اصلاحیه اختیاری است."}</p>
@@ -40,7 +40,7 @@ export function AdminCorrections({data,opened,onSaved}:{data:AdminOrderDetailDat
     {!data.correctionsAvailable&&<p className="notice">گردش اصلاحیه هنوز روی این سرور فعال نشده است؛ migration 008 نیاز به اجرای جداگانه دارد.</p>}
     {data.correctionsAvailable&&["review","awaiting_customer_approval","confirmed"].includes(order.status)&&<>
       {latest?.state==="submitted"&&<form className="correction-review-form" onSubmit={e=>void act(e,"reject")}><h3>بازبینی اصلاحیهٔ مشتری</h3><p>{latest.submissionText}</p>
-        {latest.fileId&&<a className="text-link" href={"/api/admin/files/"+latest.fileId+"?preview=true"} target="_blank" rel="noopener noreferrer">مشاهدهٔ PDF اصلاح‌شده</a>}
+        {latest.fileId&&<a className="text-link" href={"/api/admin/files/"+latest.fileId} download>دانلود PDF اصلاح‌شده</a>}
         <label className="field">توضیح بازبینی / دلیل رد<textarea maxLength={900} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label>
         <button className="button button-outline danger" disabled={!opened||busy||reason.trim().length<2}>رد اصلاحیه</button><small>برای رد اصلاحیه، دلیل روشن بنویسید.</small>
       </form>}
@@ -64,7 +64,8 @@ export function CustomerCorrections({result}:{result:TrackingResult}) {
   const currentFiles=(result.files||[]).filter(f=>f.revisionId===latest?.id);
   async function upload(file:File){
     if(lock.current||!latest)return;
-    if(file.size>15*1024*1024||file.type!=="application/pdf"){setError("فقط PDF تا ۱۵ مگابایت مجاز است.");return;}
+    if(!file.name.toLowerCase().endsWith(".pdf") || (file.type && file.type!=="application/pdf")){setError("فایل اصلاحیه باید PDF باشد.");return;}
+    if(file.size > (result.maxFileSize ?? 50*1024*1024)){setError("حجم فایل از سقف مجاز بیشتر است.");return;}
     lock.current=true;setBusy(true);setError("");
     try {
       const response=await sessionFetch("/api/orders/"+order.id+"/files?revisionId="+latest.id,{method:"POST",headers:{"Content-Type":"application/pdf","x-order-code":order.code,"x-file-name":encodeURIComponent(file.name)},body:file});

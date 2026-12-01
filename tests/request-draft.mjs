@@ -12,7 +12,7 @@ function moduleUrl(file,replacements={}) {
 }
 const options=pathToFileURL(path.resolve('frontend/lib/book-options.ts')).href;
 const book=moduleUrl('frontend/lib/book-pricing.ts',{'./book-options':options});
-const pricing=moduleUrl('frontend/lib/pricing.ts',{'./book-options':options,'./book-pricing':book});
+const pricing=moduleUrl('frontend/lib/pricing.ts',{ "./persian-digits":moduleUrl("frontend/lib/persian-digits.ts"), './book-options':options,'./book-pricing':book});
 const schema=moduleUrl('frontend/lib/print-spec.ts',{'./pricing':pricing,'./book-options':options,'zod':pathToFileURL(require.resolve('zod',{paths:[path.resolve('frontend')]})).href});
 const {storeRequestSpec,readRequestSpec,clearRequestSpec}=await import(moduleUrl('frontend/lib/request-draft.ts',{'./print-spec':schema}));
 const {defaultSpec}=await import(pricing);

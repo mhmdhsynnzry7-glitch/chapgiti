@@ -6,6 +6,7 @@ import { date, money, statuses, labels, type PrintSpec } from "@/lib/pricing";
 import BookSpecificationSummary from "./book-specification-summary";
 import type { CustomerOrderSummary, TrackingResult } from "@/lib/api-contracts";
 import { Status } from "./ui";
+import EditOrderRequest from "./edit-order-request";
 import CopyOrderCode from "./copy-order-code";
 import QuoteHistory from "./quote-history";
 import CustomerQuoteActions from "./customer-quote-actions";
@@ -121,6 +122,8 @@ export default function OrderTrackingDetails({
               spec={result.specification as PrintSpec}
             />
           )}
+          <p>آدرس تحویل · {result.specification.deliveryAddress || "ثبت نشده"}</p>
+          {order.version && <EditOrderRequest key={order.version} id={order.id} status={order.status} title={order.title} version={order.version} address={result.specification.deliveryAddress} notes={result.specification.customerNotes}/>}
           {result.specification.customerNotes && (
             <p>{result.specification.customerNotes}</p>
           )}
@@ -135,14 +138,7 @@ export default function OrderTrackingDetails({
                 <li key={file.id}>
                   <a href={"/api/customer/files/" + file.id}>{file.name}</a>
                   {" · "}
-                  <a
-                    href={"/api/customer/files/" + file.id + "?preview=true"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={"نمایش " + file.name + " در برگهٔ جدید"}
-                  >
-                    نمایش
-                  </a>
+                  <span>{file.name.split(".").pop()?.toUpperCase()} · {file.created_at && date(file.created_at)}</span>
                   {file.fileVersion && (
                     <span>
                       {" "}

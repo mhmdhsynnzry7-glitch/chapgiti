@@ -101,7 +101,7 @@ export default async function Home() {
           href="/services"
         />
         <div className="services-grid">
-          {services.slice(0, 4).map(service => <ServiceCard key={service.id} service={service} />)}
+          {services.map(service => <ServiceCard key={service.id} service={service} />)}
         </div>
       </section>
       <section className="container section finishing-showcase">

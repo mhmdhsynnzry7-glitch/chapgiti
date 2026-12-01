@@ -146,7 +146,7 @@ export async function finalUatChecks({ page, base, check }) {
     check(await adminOrder.getByRole("button",{name:"تأیید فایل تولید"}).count()===0,"review uses the next business action");
     await adminOrder.getByRole("link",{name:"uat.pdf",exact:true}).first().waitFor();
     const amount=adminOrder.getByLabel("مبلغ پیشنهادی (تومان)");
-    await amount.fill("4440000");check(await amount.inputValue()==="4,440,000","quote input groups editable integer toman");
+    await amount.fill("4440000");check(await amount.inputValue()==="۴٬۴۴۰٬۰۰۰","quote input groups editable integer toman");
     await adminOrder.locator(".admin-quote-panel").screenshot({path:folder+"/price-proposal.png"});
     await adminOrder.getByLabel("خدمات شامل قیمت").fill("چاپ کتاب مطابق فایل تأییدشده");
     const proposal=adminOrder.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/quotes"));

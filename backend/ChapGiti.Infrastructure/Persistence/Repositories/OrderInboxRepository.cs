@@ -10,7 +10,7 @@ internal sealed class OrderInboxRepository(SqlStore db) : IOrderInboxRepository
         var actor = request.Recipient.Id;
         var facts=db.Context.Database.SqlQuery<OrderInboxFacts>($"""
             SELECT o.id Id,o.code Code,o.customer Customer,o.phone Phone,o.service Service,o.title Title,o.status Status,
-              o.created_at CreatedAt,o.updated_at UpdatedAt,o.estimate Estimate,o.final_price FinalPrice,o.information_request InformationRequest,COALESCE(o.information_requires_file,CONVERT(bit,0)) InformationRequiresFile,
+              o.created_at CreatedAt,o.updated_at UpdatedAt,CASE WHEN JSON_VALUE(o.spec,'$.manualEstimate')='true' THEN NULL ELSE o.estimate END Estimate,o.final_price FinalPrice,o.information_request InformationRequest,COALESCE(o.information_requires_file,CONVERT(bit,0)) InformationRequiresFile,
               q.state QuoteState,q.amount_toman QuoteAmount,q.revision QuoteRevision,c.state Correction,
               CONVERT(bit,CASE WHEN o.approved_file_id IS NOT NULL THEN 1 ELSE 0 END) FileApproved,
               CONVERT(bit,CASE WHEN terms.issued=1 THEN 1 ELSE 0 END) TermsIssued,

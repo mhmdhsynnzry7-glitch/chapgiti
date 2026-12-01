@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import {displayDigits} from "@/lib/persian-digits";
 import ManagementTable from "./management-table";
 import SectionEditor from "./service-sections";
 import Image from "next/image";
@@ -116,7 +117,7 @@ function ServiceEditor({ initial, notify, onSaved }: { initial: ServiceRecord; n
           <label className="field full">توضیح کوتاه<textarea name="description" required minLength={10} maxLength={600} rows={3} value={draft.description} onChange={e => change({ description: e.target.value })} /></label>
           <label className="field full">توضیحات کامل<textarea name="fullDescription" maxLength={12000} rows={8} value={draft.fullDescription} onChange={e => change({ fullDescription: e.target.value })} /></label>
           <label className="field full">ویژگی‌ها<textarea name="features" rows={5} maxLength={1932} value={featuresText} onChange={e => setFeaturesText(e.target.value)} /><small>هر ویژگی در یک خط؛ حداکثر ۱۲ مورد، هر مورد ۱۶۰ کاراکتر.</small></label>
-          <label className="field">ترتیب نمایش<input name="displayOrder" inputMode="numeric" required value={orderText} onChange={e => setOrderText(e.target.value)} /></label>
+          <label className="field">ترتیب نمایش<input name="displayOrder" inputMode="numeric" required value={displayDigits(orderText)} onChange={e => setOrderText(normalizeDigits(e.target.value))} /></label>
           <label className="check-field"><input type="checkbox" name="active" checked={draft.active} onChange={e => change({ active: e.target.checked })} />انتشار در سایت</label>
           <label className="field">آیکون<select value={draft.icon} onChange={e => change({ icon: e.target.value })}>{[["book", "کتاب"], ["feather", "نشر"], ["palette", "طراحی"], ["layout", "صفحه‌آرایی"], ["pen", "ویرایش"], ["layers", "لایه‌ها"]].map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           <label className="field">رنگ کارت<select value={draft.color} onChange={e => change({ color: e.target.value })}>{[["blue", "آبی"], ["orange", "نارنجی"], ["sage", "سبز"], ["lilac", "بنفش"], ["sand", "کرم"], ["rose", "صورتی"]].map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>

@@ -24,5 +24,10 @@ internal sealed class OrderRepository(SqlStore db) : IOrderRepository
     public Task<Dictionary<string,object?>?> FindOwnedFile(string id,string customerId) => (from f in db.Context.Files.AsNoTracking() join o in Orders on f.OrderId equals o.Id where f.Id==id&&o.CustomerId==customerId select new{f.ObjectKey,f.Name}).FirstRow(db.Context);
     public Task<Dictionary<string,object?>?> LockOwnedOrder(string id,string code,string customerId) => db.One("SELECT * FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE id=@p0 AND code=@p1 AND customer_id=@p2",id,code,customerId);
     public async Task<Dictionary<string,object?>?> CountFiles(string id) => new(){["n"]=await db.Context.Files.CountAsync(f=>f.OrderId==id)};
+    public Task<int> UpdateRequest(string id,long version,string title,string spec,string status,string updated) =>
+        db.Context.Orders.Where(o=>o.Id==id && o.Version==version &&
+            (o.Status=="new" || o.Status=="review" || o.Status=="awaiting_customer_approval"))
+        .ExecuteUpdateAsync(set=>set.SetProperty(o=>o.Title,title).SetProperty(o=>o.Spec,spec)
+            .SetProperty(o=>o.Status,status).SetProperty(o=>o.UpdatedAt,EfRows.Date(updated)).SetProperty(o=>o.Version,o=>o.Version+1));
     public async Task<int> InsertFile(string id,string orderId,string key,string name,int size,string createdAt){await db.Insert(new Models.File{Id=id,OrderId=orderId,ObjectKey=key,Name=name,Size=size,CreatedAt=EfRows.Date(createdAt)});return 1;}
 }

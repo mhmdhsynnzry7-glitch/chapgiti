@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {normalizeDigits} from "../frontend/lib/persian-digits.ts";
 
 export async function paginationChecks({page,base,check,control}) {
   await control({seedOrdersFor:'09000000826',orderCount:25,seedTicketsFor:'09000000826',ticketCount:25});
@@ -20,7 +21,7 @@ export async function paginationChecks({page,base,check,control}) {
     const actual=[];let current=1;
     while(true) {
       const values=await page.locator(selector).evaluateAll((nodes,attribute)=>nodes.map(node=>attribute?node.getAttribute(attribute).split('/').at(-1):node.textContent.trim()),attribute);
-      actual.push(...values);
+      actual.push(...(field==="code" || field==="phone" ? values.map(normalizeDigits) : values));
       if(await pager().getByRole('button',{name:'صفحه بعد',exact:true}).isDisabled())break;
       await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(++current);assert.ok(current<20);
     }
@@ -77,7 +78,7 @@ export async function paginationChecks({page,base,check,control}) {
 
 export async function servicesCmsChecks({ page, base, check, control }) {
   await page.goto(base + "/services");
-  check(await page.locator(".cms-service-card").count() === 6, "V2 services use the preserved initial catalog from the backend");
+  check(await page.locator(".cms-service-card").count() === 7, "V2 services use the preserved initial catalog from the backend");
   check(await page.locator('.cms-service-card a[href="/calculator"],.cms-service-card a[href="/order"]').count() === 0,
     "service cards have no calculator/order actions");
   await page.goto(base + "/admin/services");

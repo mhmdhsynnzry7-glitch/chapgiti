@@ -1,3 +1,4 @@
+import {normalizeDigits} from "../frontend/lib/persian-digits.ts";
 import {formatToman} from "../frontend/lib/money.ts";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -111,10 +112,10 @@ export async function catalogMagazineChecks({ page, base, check }) {
   check(
     (await page
       .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-      .inputValue()) === "17" &&
+      .inputValue()) === "۱۷" &&
       (await page
         .getByLabel("طول کتاب (سانتی‌متر)", { exact: true })
-        .inputValue()) === "24",
+        .inputValue()) === "۲۴",
     "standard dimensions come from the selected SQL catalog record",
   );
   check(
@@ -148,23 +149,19 @@ export async function catalogMagazineChecks({ page, base, check }) {
     const result=await (await calculation).json();
     assert.equal(result.discountPercent,percent);
     await page.getByRole("definition").getByText(formatToman(result.total),{exact:true}).waitFor();
-    check(await page.getByRole("definition",{exact:true}).filter({hasText:percent ? percent.toLocaleString("fa-IR")+"٪" : "بدون تخفیف"}).isVisible(),"catalog discount at "+quantity+" copies equals "+percent+" percent");
+    check(await page.getByRole("definition",{exact:true}).filter({hasText:percent.toLocaleString("fa-IR")+"٪"}).isVisible(),"catalog discount at "+quantity+" copies equals "+percent+" percent");
   }
   await verifyDiscount(50,0);await verifyDiscount(51,10);
   await screenshot("selectors");
   await select("چاپ متن", "چهار رنگ (تونری)");
   await select("چاپ متن", "ترکیبی (سیاه و سفید + رنگی تونری)");
   check(
-    Number(
-      await page
+    Number(normalizeDigits(await page
         .getByLabel("تعداد صفحات سیاه و سفید", { exact: true })
-        .inputValue(),
-    ) +
-      Number(
-        await page
+        .inputValue())) +
+      Number(normalizeDigits(await page
           .getByLabel("تعداد صفحات رنگی / دو رنگ", { exact: true })
-          .inputValue(),
-      ) ===
+          .inputValue())) ===
       120,
     "switching from color-only to mixed printing preserves the total page count",
   );
@@ -237,7 +234,7 @@ export async function catalogMagazineChecks({ page, base, check }) {
   check(
     (await page
       .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-      .inputValue()) === "17",
+      .inputValue()) === "۱۷",
     "focus refetch preserves the selected stable code and dimensions",
   );
   await api("PUT", "admin/print-catalog/" + format.id, {
@@ -254,14 +251,14 @@ export async function catalogMagazineChecks({ page, base, check }) {
   check(
     (await page
       .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-      .inputValue()) === "17",
+      .inputValue()) === "۱۷",
     "changed standard dimensions require explicit confirmation instead of silently changing an edited request",
   );
   await applyDimensions.click();
   check(
     (await page
       .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-      .inputValue()) === "18",
+      .inputValue()) === "۱۸",
     "confirmed standard dimensions use the refreshed catalog metadata",
   );
   const defaultFormat = (await api("GET", "admin/print-catalog")).items.find(
@@ -277,7 +274,7 @@ export async function catalogMagazineChecks({ page, base, check }) {
     (await trigger("قطع کتاب").innerText()).includes("وزیری ویرایش دوم") &&
       (await page
         .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-        .inputValue()) === "18",
+        .inputValue()) === "۱۸",
     "a fresh order reads the current SQL default and dimensions instead of legacy SSR constants",
   );
   await page.goto(base + "/admin/articles/new");

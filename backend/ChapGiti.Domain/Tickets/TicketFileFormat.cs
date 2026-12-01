@@ -9,7 +9,7 @@ public static class TicketFileFormat
     public static string? Mime(byte[] bytes, string extension)
     {
         var span = bytes.AsSpan();
-        if (extension == ".pdf") return PdfFormat.IsPdf(span) ? "application/pdf" : null;
+        if (extension == ".pdf") return PdfFormat.IsPdf(span, PrivateDocumentFormat.MaxBytes) ? "application/pdf" : null;
         return UploadRules.ImageMime(bytes) switch
         {
             "image/png" when extension == ".png" && Png(span) => "image/png",

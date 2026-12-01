@@ -28,7 +28,7 @@ const optionsUrl = url("frontend/lib/book-options.ts"),
   book = moduleUrl("frontend/lib/book-pricing.ts", {
     "./book-options": optionsUrl,
   });
-const pricing = moduleUrl("frontend/lib/pricing.ts", {
+const pricing = moduleUrl("frontend/lib/pricing.ts", { "./persian-digits":moduleUrl("frontend/lib/persian-digits.ts"),
   "./book-options": optionsUrl,
   "./book-pricing": book,
 });

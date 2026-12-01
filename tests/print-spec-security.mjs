@@ -15,7 +15,7 @@ function moduleUrl(file, replacements = {}) {
 }
 const options = pathToFileURL(path.resolve("frontend/lib/book-options.ts")).href;
 const book = moduleUrl("frontend/lib/book-pricing.ts", {"./book-options": options});
-const pricing = moduleUrl("frontend/lib/pricing.ts", {"./book-options": options, "./book-pricing": book});
+const pricing = moduleUrl("frontend/lib/pricing.ts", { "./persian-digits":moduleUrl("frontend/lib/persian-digits.ts"), "./book-options": options, "./book-pricing": book});
 const zod = name => pathToFileURL(require.resolve(name, {paths: [path.resolve("frontend")]})).href;
 const {printSpecSchema, validatePrintSpec} = await import(moduleUrl("frontend/lib/print-spec.ts", {
   "./pricing": pricing, "./book-options": options, "zod": zod("zod"),

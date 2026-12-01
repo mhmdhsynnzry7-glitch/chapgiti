@@ -66,7 +66,7 @@ export async function checkPackagedBrowser(site, password, fileBytes) {
     await checkQuoteSummary(customer, await quote.json(), check);
     await customer.getByRole("link",{name:"ارسال درخواست چاپ",exact:true}).click();
     await customer.locator("input[name=title]").fill("سفارش آزمایشی مرورگر بسته");
-    await customer.getByLabel(/فایل متن و جلد را انتخاب کنید/).setInputFiles({
+    await customer.getByLabel("فایل‌های درخواست چاپ",{exact:true}).setInputFiles({
       name:"browser-order.pdf", mimeType:"application/pdf", buffer:pdfFixture("packaged browser order"),
     });
     await customer.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();

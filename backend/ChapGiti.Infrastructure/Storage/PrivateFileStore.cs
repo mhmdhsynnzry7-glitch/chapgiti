@@ -17,7 +17,7 @@ public sealed class PrivateFileStore : IPrivateFileStore
 
     private string PdfPath(string key)
     {
-        if (!Regex.IsMatch(key, @"^[a-f0-9-]{36}/[a-f0-9-]{36}\.pdf$"))
+        if (!Regex.IsMatch(key, @"^[a-f0-9-]{36}/[a-f0-9-]{36}\.(?:pdf|docx?|psd|zip|png|jpe?g|webp)$"))
             throw new RuleViolation("شناسه فایل معتبر نیست.");
         return Path.Combine(root, "uploads", key.Replace('/', Path.DirectorySeparatorChar));
     }

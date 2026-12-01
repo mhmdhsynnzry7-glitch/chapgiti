@@ -1,3 +1,4 @@
+import {displayDigits} from "../frontend/lib/persian-digits.ts";
 import { checkSignedInName } from "./customer-estimate-ui.mjs";
 import { publicIndexingChecks } from "./public-indexing-ui.mjs";
 import { workflowModernizationChecks } from "./workflow-modernization-ui.mjs";
@@ -99,7 +100,7 @@ try {
     backend.once("exit", code => { clearTimeout(timer); reject(new Error("Memory API exited: " + code)); });
   });
   const control = async values => { const response = await fetch(apiOrigin + "/__test/control", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) }); assert.ok(response.ok); return response.json(); };
-  const web = start(process.execPath, [path.resolve("frontend/node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: path.resolve("frontend"), env: { ...cleanEnv, NODE_ENV: "production", CHAP_GITI_VERIFY_BUILD: "true", SITE_URL: base, DOTNET_API_URL: apiOrigin, INDEXING_ENABLED: process.argv.includes("--public-indexing") ? "true" : "false" } }, "ui-frontend");
+  const web = start(process.execPath, [path.resolve("frontend/node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: path.resolve("frontend"), env: { ...cleanEnv, NODE_ENV: "production", CHAP_GITI_VERIFY_BUILD: "true", SITE_URL: base, DOTNET_API_URL: apiOrigin, INDEXING_ENABLED: (process.argv.includes("--public-indexing") || process.argv.includes("--order-management")) ? "true" : "false" } }, "ui-frontend");
   await ready(base + "/customer", web);
   browser = await chromium.launch({ headless: true, executablePath: chrome });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -155,13 +156,17 @@ try {
   async function completeRegistrationLogin(target, destination) {
     await target.locator(".auth-success").getByRole("button", { name: "ورود", exact: true }).click();
     await target.locator("input[name=password]").waitFor();
-    check(await target.locator("input[name=phone]").inputValue() === signupPhone, "registration success opens the login form in place with the verified phone preserved");
+    check(await target.locator("input[name=phone]").inputValue() === displayDigits(signupPhone), "registration success opens the login form in place with the verified phone preserved");
     await target.locator("input[name=password]").fill(password);
     await target.locator("form").getByRole("button", { name: "ورود", exact: true }).click();
     await target.waitForURL(url => url.pathname === destination);
   }
 
-  if(process.argv.includes("--public-indexing")) {
+  if(process.argv.includes("--order-management")) {
+    await login(page,adminPhone);
+    const {orderManagementChecks}=await import("./order-management-ui.mjs");
+    await orderManagementChecks({page,base,check});
+  } else if(process.argv.includes("--public-indexing")) {
     await login(page,adminPhone); await adminLogin(page,"/admin/articles");
     await publicIndexingChecks({page,base,check});
   } else if(process.argv.includes("--workflow-modernization")){
@@ -242,7 +247,7 @@ try {
   await control({ smsAvailable: false });
   await page.getByRole("button", { name: "ادامه ثبت‌نام", exact: true }).click();
   await page.locator("form [role=alert]").waitFor();
-  check(await page.locator("input[name=phone]").inputValue() === signupPhone && await page.locator("input[name=firstName]").count() === 0, "SMS outage retains the mobile without collecting an unverified profile");
+  check(await page.locator("input[name=phone]").inputValue() === displayDigits(signupPhone) && await page.locator("input[name=firstName]").count() === 0, "SMS outage retains the mobile without collecting an unverified profile");
   await control({ smsAvailable: true });
   await page.getByRole("button", { name: "ادامه ثبت‌نام", exact: true }).click();
   const otp = page.getByLabel("کد تأیید", { exact: true }); await otp.waitFor();
@@ -296,7 +301,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await page.getByLabel("جست‌وجوی نام یا موبایل").fill(createdPhone);
   await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
-  let row = page.getByRole("row").filter({ hasText: createdPhone }); await row.waitFor();
+  let row = page.getByRole("row").filter({ hasText: displayDigits(createdPhone) }); await row.waitFor();
   await row.getByRole("button", { name: "مشاهده جزئیات" }).click();
   check((await page.getByRole("dialog").innerText()).includes("تأییدنشده") && await page.getByRole("dialog").locator("input").count() === 0, "administrator-created users remain unverified and have no profile-edit action");
   await page.keyboard.press("Escape");
@@ -312,7 +317,7 @@ try {
   await page.reload();
   await page.getByLabel("جست‌وجوی نام یا موبایل").fill(createdPhone);
   await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
-  row = page.getByRole("row").filter({ hasText: createdPhone }); await row.waitFor();
+  row = page.getByRole("row").filter({ hasText: displayDigits(createdPhone) }); await row.waitFor();
   check(await otherPage.evaluate(async () => (await fetch("/api/admin/users")).status) === 401, "verified customer accounts still require independent administrator credentials");
   check(await row.getByRole("button", { name: "ویرایش", exact: true }).count() === 0 && await row.getByRole("button", { name: "مشاهده جزئیات", exact: true }).count() === 1, "the user list cannot edit personal data or grant customer-session administrator access");
   await other.close();

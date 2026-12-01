@@ -60,10 +60,10 @@ internal static class OrderCorrectionScenarios
         await Req(customer,"POST","orders",Multipart(new {title="Missing terms",spec}),400,"ORDER_TERMS_REQUIRED");
         await Req(customer,"POST","orders",CreateBody(service:"unknown-service"),400,"ORDER_SERVICE_INVALID");
         var count=data.Orders.Count;
-        await Req(customer,"POST","orders",CreateBody(),400,"ORDER_PDF_REQUIRED");
-        await Req(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid().ToString(),title="Forged file flag",service="book-printing",spec,termsAccepted=true,hasFile=true,requiresPdf=false,fileId=Guid.NewGuid().ToString()},400,"ORDER_PDF_REQUIRED");
-        await Req(customer,"POST","orders",Multipart(CreateBody(),Encoding.ASCII.GetBytes("%PDF-fake")),400,"PDF_CONTENT_INVALID");
-        await Req(customer,"POST","orders",Multipart(CreateBody(),type:"text/plain"),415,"PDF_TYPE_INVALID");
+        await Req(customer,"POST","orders",CreateBody(),400,"ORDER_FILE_COUNT");
+        await Req(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid().ToString(),title="Forged file flag",service="book-printing",spec,termsAccepted=true,hasFile=true,requiresPdf=false,fileId=Guid.NewGuid().ToString()},400,"ORDER_FILE_COUNT");
+        await Req(customer,"POST","orders",Multipart(CreateBody(),Encoding.ASCII.GetBytes("%PDF-fake")),400,"ORDER_FILE_TYPE_INVALID");
+        await Req(customer,"POST","orders",Multipart(CreateBody(),type:"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
         check(data.Orders.Count==count&&data.Files.Count==0&&data.Assets.Count==0,"invalid/missing original PDFs never create partial orders or private files");
         var body=CreateBody();var id=(await Req(customer,"POST","orders",Multipart(body),201))["id"]!.ToString();
         await Req(customer,"POST","orders",Multipart(body));
@@ -82,7 +82,7 @@ internal static class OrderCorrectionScenarios
             check(response.Content.Headers.ContentType?.MediaType=="application/pdf" && (await response.Content.ReadAsByteArrayAsync()).SequenceEqual(WorkflowTestData.Pdf()),"authorized private PDF returns the exact stored bytes");
             check(response.Headers.GetValues("Content-Security-Policy").Single()=="sandbox" && response.Headers.CacheControl?.NoStore==true &&
                 response.Headers.GetValues("X-Content-Type-Options").Single()=="nosniff","private PDF download/preview remains sandboxed, uncached and non-sniffable");
-            check(preview?response.Content.Headers.ContentDisposition==null:response.Content.Headers.ContentDisposition?.DispositionType=="attachment","PDF preview is inline while downloads retain their attachment filename");
+            check(response.Content.Headers.ContentDisposition?.DispositionType=="attachment","private files always download as attachments, including legacy preview URLs");
         }
         data.FailNextNotification=true;var assetsBefore=data.Assets.Count;var ordersBefore=data.Orders.Count;
         await Req(customer,"POST","orders",Multipart(CreateBody()),409);

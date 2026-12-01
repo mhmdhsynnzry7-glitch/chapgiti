@@ -98,11 +98,7 @@ export const adminStatuses: Record<string, string> = {
   confirmed: "قیمت تأییدشده",
 };
 
-export function normalizeDigits(s: string) {
-  return s
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-}
+export { normalizeDigits } from "./persian-digits";
 export function csvCell(v: unknown) {
   let s = String(v ?? "");
   if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;

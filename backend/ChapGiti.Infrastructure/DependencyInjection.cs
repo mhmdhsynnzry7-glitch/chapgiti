@@ -36,12 +36,13 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<SqlStore>());
         services.AddScoped<IDatabaseMaintenance, DatabaseMaintenance>();
         services.AddSingleton<IContentDefaults, ContentDefaults>();
+        services.AddSingleton<IPrintingReport, Reporting.PrintingReport>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton(provider =>
         {
             var config = provider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
             var count = Math.Clamp(config.GetValue("Support:MaxAttachments",3),1,3);
-            var bytes = Math.Clamp(config.GetValue("Support:MaxAttachmentBytes",4*1024*1024),1024,4*1024*1024);
+            var bytes = Math.Clamp(config.GetValue("Uploads:MaxFileBytes", PrivateDocumentFormat.MaxBytes),1024,PrivateDocumentFormat.MaxBytes);
             return new ChapGiti.Application.Features.TicketAttachmentPolicy(count, bytes);
         });
         services.AddSingleton<IPrivateFileStore, PrivateFileStore>();

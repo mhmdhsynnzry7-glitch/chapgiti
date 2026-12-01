@@ -10,15 +10,10 @@ internal sealed class FormUploadContent(IFormFile file,CancellationToken cancell
     public string OrderCode=>"";
     public async Task<byte[]> Read(int maximumBytes)
     {
-        if(file.Length>maximumBytes) throw new UseCaseException(ErrorKind.TooLarge,"حداکثر حجم هر PDF برابر با ۱۵ مگابایت است.");
+        if(file.Length <= 0 || file.Length > maximumBytes) throw new UseCaseException(ErrorKind.TooLarge,"حجم فایل خارج از محدوده مجاز است.");
         await using var source=file.OpenReadStream();
-        using var target=new MemoryStream();
-        var buffer=new byte[65536]; int read;
-        while((read=await source.ReadAsync(buffer,cancellation))>0)
-        {
-            if(target.Length+read>maximumBytes) throw new UseCaseException(ErrorKind.TooLarge,"حجم PDF بیش از حد مجاز است.");
-            await target.WriteAsync(buffer.AsMemory(0,read),cancellation);
-        }
-        return target.ToArray();
+        var bytes=new byte[checked((int)file.Length)];
+        await source.ReadExactlyAsync(bytes,cancellation);
+        return bytes;
     }
 }

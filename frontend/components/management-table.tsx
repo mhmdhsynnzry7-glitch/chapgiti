@@ -1,4 +1,6 @@
 "use client";
+import { displayDigits } from "@/lib/persian-digits";
+
 import { createTable, getCoreRowModel, getSortedRowModel, type SortingState } from "@tanstack/react-table";
 import { useMemo, useState, type ReactNode } from "react";
 import { RotateCw } from "lucide-react";
@@ -184,7 +186,7 @@ export default function ManagementTable({
             {visible.map((r) => (
               <tr key={r.id} data-attention={r.emphasis || undefined}>
                 {r.values.map((v, i) => (
-                  <td key={columns[i]}>{r.cells?.[i] ?? v}</td>
+                  <td key={columns[i]}>{r.cells?.[i] ?? (typeof v==="number" ? displayDigits(v) : v)}</td>
                 ))}
                 <td>
                   <div className={styles.actions}>{r.actions}</div>

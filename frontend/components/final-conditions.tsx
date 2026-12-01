@@ -86,8 +86,7 @@ export default function FinalConditions({
               "/api/" +
               (admin ? "admin" : "customer") +
               "/files/" +
-              file.id +
-              "?preview=true"
+              file.id
             }
           >
             {file.name}{file.fileVersion ? " · نسخهٔ "+file.fileVersion.toLocaleString("fa-IR") : ""}
@@ -110,7 +109,7 @@ export default function FinalConditions({
               <dd>{terms.comment}</dd>
             </>
           )}
-          <dt>نسخه {terms.revision}</dt>
+          <dt>نسخه {terms.revision.toLocaleString("fa-IR")}</dt>
           <dd>{terms.acceptedAt ? "تأیید مشتری" : "در انتظار تأیید مشتری"}</dd>
         </dl>
       )}

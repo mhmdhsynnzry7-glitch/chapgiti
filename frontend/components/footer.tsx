@@ -1,3 +1,4 @@
+import PrintingIdentifier from "@/components/printing-identifier";
 import Link from "next/link";
 import type { initialSettings } from "@/lib/content";
 import { Brand, ArrowUpLeft } from "./ui";
@@ -33,7 +34,7 @@ export default function Footer({ site }: { site: typeof initialSettings }) {
           <p>{site.address || "برای شروع، از راه‌های ارتباطی چاپخانه استفاده کنید."}</p>
           {site.phone && (
             <Link prefetch={false} dir="ltr" href={"tel:" + site.phone}>
-              {site.phone}
+              <PrintingIdentifier value={site.phone}/>
             </Link>
           )}
           {site.email && <Link prefetch={false} href={"mailto:" + site.email}>{site.email}</Link>}

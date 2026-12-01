@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { open, unlink } from "node:fs/promises";
+import path from "node:path";
 import { pdfFixture } from "../pdf-fixture.mjs";
 import { checkSignedInName, checkQuoteSummary } from "../customer-estimate-ui.mjs";
 import { acceptFinalConditions } from "../final-terms-browser.mjs";
@@ -39,15 +41,18 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     const input=form.getByLabel("پیوست فایل (اختیاری)",{exact:true});
     assert(await form.getByText("انتخاب فایل‌ها",{exact:true}).isVisible());
     if (!orderId) {
-      for (const [files, problem] of [
-        [[upload("wrong.txt", png, "text/plain")], "فایل PDF"],
+      const oversized=path.join(artifacts,"oversize-synthetic.png");
+      const large=await open(oversized,"wx");
+      try {await large.truncate(50*1024*1024+1);} finally {await large.close();}
+      try {for (const [files, problem] of [
+        [[upload("wrong.txt", png, "text/plain")], "فرمت فایل"],
         [Array.from({length:4}, (_, i) => upload(i+".png",png,"image/png")), "تعداد پیوست"],
-        [[upload("large.png", Buffer.alloc(4*1024*1024+1), "image/png")], "حجم پیوست"],
+        [oversized, "حجم پیوست"],
       ]) {
         await input.setInputFiles(files);
         assert((await form.getByRole("alert").innerText()).includes(problem));
         assert.equal(await form.locator(".ticket-file-list li").count(),0);
-      }
+      }} finally {await unlink(oversized);}
     }
     await input.setInputFiles(upload(pdfName,pdf,"application/pdf"));
     const transfer=await customer.evaluateHandle(bytes=>{const d=new DataTransfer();d.items.add(new File([Uint8Array.from(bytes)],"نمونه.png",{type:"image/png"}));return d;},[...png]);
@@ -170,7 +175,7 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     await customer.getByRole("link",{name:"ارسال درخواست چاپ",exact:true}).click();
     await customer.locator("input[name=title]").fill("پذیرش نهایی چاپ با فایل اصلاحیه");
     const original=pdfFixture("starting version");
-    await customer.getByLabel(/فایل متن و جلد را انتخاب کنید/).setInputFiles(upload("release-original.pdf",original,"application/pdf"));
+    await customer.getByLabel("فایل‌های درخواست چاپ",{exact:true}).setInputFiles(upload("release-original.pdf",original,"application/pdf"));
     await customer.getByRole("checkbox",{name:/شرایط ثبت سفارش/}).check();
     const created=mutation(customer,"/api/orders");await customer.getByRole("button",{name:"ارسال درخواست چاپ",exact:true}).click();
     const createdResponse=await created;assert.equal(createdResponse.status(),201);const id=(await createdResponse.json()).id;

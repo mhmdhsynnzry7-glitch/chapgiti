@@ -22,7 +22,8 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = [],
     ContentRootPath = AppContext.BaseDirectory
 });
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16 * 1024 * 1024);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit);
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options => options.MultipartBodyLengthLimit = ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit);
 if (args.Contains("--main-development"))
 {
     if (!builder.Environment.IsDevelopment() ||

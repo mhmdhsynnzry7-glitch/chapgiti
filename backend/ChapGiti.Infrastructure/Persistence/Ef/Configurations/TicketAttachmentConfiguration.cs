@@ -13,7 +13,7 @@ internal sealed class TicketAttachmentConfiguration : IEntityTypeConfiguration<T
         entity.Property(x => x.Id).HasColumnName("id").HasMaxLength(36).IsUnicode(false);
         entity.Property(x => x.MessageId).HasColumnName("message_id").HasMaxLength(36).IsUnicode(false);
         entity.Property(x => x.Name).HasColumnName("name").HasMaxLength(160);
-        entity.Property(x => x.Mime).HasColumnName("mime").HasMaxLength(32).IsUnicode(false);
+        entity.Property(x => x.Mime).HasColumnName("mime").HasMaxLength(128).IsUnicode(false);
         entity.Property(x => x.Size).HasColumnName("size");
         entity.Property(x => x.Position).HasColumnName("position");
         entity.Property(x => x.Digest).HasColumnName("digest").HasMaxLength(64).IsUnicode(false);

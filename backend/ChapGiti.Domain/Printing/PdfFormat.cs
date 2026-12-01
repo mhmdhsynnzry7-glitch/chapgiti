@@ -2,10 +2,10 @@ namespace ChapGiti.Domain.Printing;
 
 public static class PdfFormat
 {
-    public const int MaximumBytes = 15 * 1024 * 1024;
-    public static bool IsPdf(ReadOnlySpan<byte> bytes)
+    public const int MaximumBytes = PrivateDocumentFormat.MaxBytes;
+    public static bool IsPdf(ReadOnlySpan<byte> bytes, int maximumBytes = MaximumBytes)
     {
-        if (bytes.Length < 32 || bytes.Length > MaximumBytes || !bytes.StartsWith("%PDF-"u8)) return false;
+        if (bytes.Length < 32 || bytes.Length > maximumBytes || !bytes.StartsWith("%PDF-"u8)) return false;
         var version = (bytes[5] == '1' && bytes[6] == '.' && bytes[7] is >= (byte)'0' and <= (byte)'7') ||
             (bytes[5] == '2' && bytes[6] == '.' && bytes[7] == '0');
         if (!version || bytes[8] is not (10 or 13) || bytes.IndexOf("obj"u8) < 0 || bytes.IndexOf("endobj"u8) < 0) return false;

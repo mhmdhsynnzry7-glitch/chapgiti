@@ -11,7 +11,7 @@ function moduleUrl(file, replacements = {}) {
 }
 const bookUrl = moduleUrl("frontend/lib/book-pricing.ts", { "./book-options": optionsUrl });
 const defaultRates=JSON.parse(readFileSync(new URL("../scripts/legacy-print-rates.json",import.meta.url),"utf8"));
-const { defaultSpec, quote } = await import(moduleUrl("frontend/lib/pricing.ts", { "./book-options": optionsUrl, "./book-pricing": bookUrl }));
+const { defaultSpec, quote } = await import(moduleUrl("frontend/lib/pricing.ts", { "./persian-digits":moduleUrl("frontend/lib/persian-digits.ts"),  "./book-options": optionsUrl, "./book-pricing": bookUrl }));
 const { detailsFromSpec, withBookDetails, quantitySavings } = await import(bookUrl);
 const { finishingServices } = await import(optionsUrl);
 const { finishingUnavailable } = await import(moduleUrl("frontend/lib/finishing-compatibility.ts", { "./book-options": optionsUrl }));

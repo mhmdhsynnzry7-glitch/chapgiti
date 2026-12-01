@@ -1,3 +1,4 @@
+import {displayDigits} from "../frontend/lib/persian-digits.ts";
 import assert from "node:assert/strict";
 import { passwordLabelChecks } from "./registration-form-ui.mjs";
 
@@ -36,7 +37,7 @@ export async function passwordRecoveryChecks({ browser, base, control, check, br
     check(missing.status() === 404 && (await missing.json()).code === "CUSTOMER_ACCOUNT_NOT_FOUND" &&
       before.smsSends === after.smsSends && before.otpChallenges === after.otpChallenges && before.accounts === after.accounts,
       "unknown recovery mobile returns a structured account-not-found error without SMS, OTP state or account writes");
-    check(await mobile().inputValue() === unknown && await page.locator("input[name=code],#otp-validity,input[name=password]").count() === 0,
+    check(await mobile().inputValue() === displayDigits(unknown) && await page.locator("input[name=code],#otp-validity,input[name=password]").count() === 0,
       "unknown recovery remains on mobile entry without an OTP countdown or password-reset form");
     await page.route(requestPattern, route => route.fulfill({ status: 404, contentType: "application/json",
       body: JSON.stringify({ code: "CUSTOMER_ACCOUNT_NOT_FOUND", error: "Misleading invalid or expired OTP text" }) }));
@@ -46,7 +47,7 @@ export async function passwordRecoveryChecks({ browser, base, control, check, br
     await page.unroute(requestPattern);
     await page.locator("form [role=alert]").getByRole("link", { name: "ثبت‌نام کنید", exact: true }).click();
     check(await page.getByRole("heading", { name: "ثبت‌نام با شماره موبایل", exact: true }).isVisible() &&
-      await mobile().inputValue() === unknown && !page.url().includes(unknown),
+      await mobile().inputValue() === displayDigits(unknown) && !page.url().includes(unknown),
       "the recovery registration link retains the normalized mobile in memory without navigation PII");
     const registrationRequest = page.waitForRequest(request => request.url().endsWith("/api/customer/otp/request") && request.method() === "POST");
     await page.getByRole("button", { name: "ادامه ثبت‌نام", exact: true }).click();
@@ -82,7 +83,7 @@ export async function passwordRecoveryChecks({ browser, base, control, check, br
       await page.route(verifyPattern, route => route.fulfill({ status: 400, contentType: "application/json",
         body: JSON.stringify({ code, error: "The same misleading fallback for every mocked error" }) }));
       await submitCode(); await expectError(message);
-      check(await mobile().inputValue() === customer && await page.locator("#otp-validity,input[name=code],input[name=password]").count() === 0,
+      check(await mobile().inputValue() === displayDigits(customer) && await page.locator("#otp-validity,input[name=code],input[name=password]").count() === 0,
         code + " clears stale recovery state, preserves the mobile and uses its own Persian message");
       await page.unroute(requestPattern); await page.unroute(verifyPattern);
     }
@@ -101,7 +102,7 @@ export async function passwordRecoveryChecks({ browser, base, control, check, br
     await submitCode("9999");
     assert.equal((await staleVerification).status(), 404);
     await expectError(missingMessage);
-    check(await mobile().inputValue() === unknown && await page.locator("input[name=code],input[name=password],#otp-validity").count() === 0,
+    check(await mobile().inputValue() === displayDigits(unknown) && await page.locator("input[name=code],input[name=password],#otp-validity").count() === 0,
       "the real verification API rejects a historical unknown-account challenge and returns the browser to mobile entry");
     await page.unroute(requestPattern);
 

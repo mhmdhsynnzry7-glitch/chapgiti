@@ -14,6 +14,19 @@ export const initialSettings = {
 };
 export const initialServices = [
   {
+  "slug": "booklet-printing",
+  "title": "چاپ جزوه",
+  "subtitle": "جزوه‌های آموزشی و دانشجویی",
+  "icon": "book",
+  "description": "برای کلاس، دوره یا آموزش سازمانی، فایل Word یا PDF جزوه را بفرستید و قطع، کاغذ، تعداد صفحات و صحافی را انتخاب کنید.",
+  "features": [
+    "چاپ رنگی یا سیاه‌وسفید",
+    "انتخاب قطع و تیراژ",
+    "بررسی فایل پیش از تولید"
+  ],
+  "color": "blue"
+},
+  {
     slug: "book-printing",
     title: "چاپ کتاب",
     subtitle: "از یک نسخه تا هزاران داستان",

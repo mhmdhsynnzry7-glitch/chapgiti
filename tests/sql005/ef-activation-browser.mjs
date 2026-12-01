@@ -104,10 +104,10 @@ try {
   check(
     (await page
       .getByLabel("عرض کتاب (سانتی‌متر)", { exact: true })
-      .inputValue()) === "15" &&
+      .inputValue()) === "۱۵" &&
       (await page
         .getByLabel("طول کتاب (سانتی‌متر)", { exact: true })
-        .inputValue()) === "22",
+        .inputValue()) === "۲۲",
     "customer standard dimensions match the edited real SQL metadata",
   );
 

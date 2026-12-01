@@ -1975,9 +1975,9 @@ namespace ChapGiti.Infrastructure.Persistence.Ef.Migrations
 
                     b.Property<string>("Mime")
                         .IsRequired()
-                        .HasMaxLength(32)
+                        .HasMaxLength(128)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(32)")
+                        .HasColumnType("varchar(128)")
                         .HasColumnName("mime");
 
                     b.Property<string>("Name")

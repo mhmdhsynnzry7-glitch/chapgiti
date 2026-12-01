@@ -1,4 +1,5 @@
 "use client";
+import { displayDecimal } from "@/lib/persian-digits";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import type { CatalogItem } from "@/lib/print-catalog";
@@ -15,7 +16,7 @@ type Revision = { version: number; updatedAt: string | null; rates: Record<strin
 const keys = groups.flatMap(([, fields]) => fields.map(([key]) => key));
 const asFields = (row: Revision) => Object.fromEntries(keys.map(key => [key, String(row.rates?.[key] ?? "")]));
 const dimensions = (cut: CatalogItem) => cut.metadata.isCustom ? "ابعاد سفارشی" :
-  String(cut.metadata.width) + " × " + String(cut.metadata.height) + " سانتی‌متر";
+  displayDecimal(String(cut.metadata.width)) + " × " + displayDecimal(String(cut.metadata.height)) + " سانتی‌متر";
 
 export default function CutTariffEditor({onDirty}: {onDirty: (value: boolean) => void}) {
   const [cuts, setCuts] = useState<CatalogItem[]>([]);

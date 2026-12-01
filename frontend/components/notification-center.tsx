@@ -1,4 +1,7 @@
 "use client";
+import {displayDigits} from "@/lib/persian-digits";
+import PrintingIdentifier from "@/components/printing-identifier";
+
 
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -145,7 +148,7 @@ function NotificationList() {
     {error && <div className="notification-state error-message" role="alert"><p>{error}</p>{center.expired ? <Link prefetch={false} href={center.scope === "admin" ? "/admin/login?next=/admin" : "/customer?next=/account"}>ورود دوباره</Link> : <button type="button" className="text-link" onClick={retryList}>تلاش دوباره</button>}</div>}
     {data && <>{data.items.length ? <ul className="notification-items">{uniqueById(data.items).map((item: NotificationItem) => <li key={item.id} data-notification-id={item.id} className={"notification-item " + (item.readAt ? "is-read" : "is-unread")}>
       <div className="notification-open">
-        <strong>{item.title}</strong><span>{item.body}</span>{item.orderCode && <span>کد سفارش <bdi>{item.orderCode}</bdi></span>}<span className="notification-meta"><time dateTime={item.createdAt}>{notificationTime(item.createdAt)}</time><span>{item.readAt ? "خوانده‌شده" : "خوانده‌نشده"}</span></span>
+        <strong>{displayDigits(item.title)}</strong><span>{displayDigits(item.body)}</span>{item.orderCode && <span>کد سفارش <PrintingIdentifier value={item.orderCode}/></span>}<span className="notification-meta"><time dateTime={item.createdAt}>{notificationTime(item.createdAt)}</time><span>{item.readAt ? "خوانده‌شده" : "خوانده‌نشده"}</span></span>
       </div>{!item.readAt && <button type="button" className="notification-read icon-button" aria-label={"خواندن اعلان: " + item.title} title="علامت‌گذاری به‌عنوان خوانده‌شده" disabled={center.busy} onClick={() => { void read(item.id); }}><Check size={18} aria-hidden="true" /></button>}
     </li>)}</ul> : <p className="notification-state">هنوز اعلانی ندارید.</p>}
       {data.total > data.pageSize && <Pagination page={page} pageSize={data.pageSize} total={data.total} noun="اعلان" onPageChange={setPage} />}</>}
@@ -157,7 +160,7 @@ export function NotificationBell() {
   const count = center.summary?.unreadCount || 0;
   const title = "اعلان‌ها";
   return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><button type="button" className="notification-bell icon-button" aria-label={title + (count ? "، " + count.toLocaleString("fa-IR") + " خوانده‌نشده" : "")}>
-    <Bell size={21} aria-hidden="true" />{count > 0 && <bdi className="notification-badge" aria-hidden="true">{count > 99 ? "99+" : count.toLocaleString("fa-IR")}</bdi>}
+    <Bell size={21} aria-hidden="true" />{count > 0 && <bdi className="notification-badge" aria-hidden="true">{count > 99 ? "۹۹+" : count.toLocaleString("fa-IR")}</bdi>}
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{center.error || (center.summary ? count.toLocaleString("fa-IR") + " اعلان خوانده‌نشده" : "در حال دریافت شمار اعلان‌ها")}</span>
   </button></PopoverTrigger><PopoverContent className="notification-popover" data-realtime-state={center.realtimeState} align="end" dir="rtl" aria-labelledby={titleId} collisionPadding={12}>
     <div className="notification-heading"><h2 id={titleId}>{title}</h2></div>
@@ -170,7 +173,7 @@ export function NavigationBadge({kind,label}:{kind:"orders"|"notifications"|"sup
   const count=(kind==="orders" ? center?.summary?.unseenOrderCount : kind==="support" ? center?.summary?.unreadSupportCount : center?.summary?.unreadCount) || 0;
   if(!count)return null;
   return <span className="navigation-badge" data-badge={kind} title={count.toLocaleString("fa-IR")+" "+label}>
-    <bdi aria-hidden="true">{count>99?"99+":count.toLocaleString("fa-IR")}</bdi><span className="sr-only">{count.toLocaleString("fa-IR")} {label}</span>
+    <bdi aria-hidden="true">{count>99?"۹۹+":count.toLocaleString("fa-IR")}</bdi><span className="sr-only">{count.toLocaleString("fa-IR")} {label}</span>
   </span>;
 }
 

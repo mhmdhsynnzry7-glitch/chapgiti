@@ -125,6 +125,6 @@ public sealed class OrderProductionReadiness(IOrderCorrectionRepository correcti
         return file;
     }
     internal static string? PrimaryFileId(Dictionary<string, object?> order, IReadOnlyList<OrderFileRecord> files) =>
-        JsonNode.Parse(order.Str("spec"))?["primaryFileId"]?.ToString() ?? files.LastOrDefault(f=>f.RevisionId == null)?.Id;
+        JsonNode.Parse(order.Str("spec"))?["primaryFileId"]?.ToString() ?? files.LastOrDefault(f=>f.RevisionId == null && f.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))?.Id;
 
 }

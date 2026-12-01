@@ -47,7 +47,7 @@ export async function workflowSupportChecks({ page, base, check,control }) {
   const amount=page.getByRole("textbox",{name:"مبلغ پیشنهادی (تومان)",exact:true});
   check(await amount.inputValue()==="" && await page.locator(".order-editor input[type=number]").count()===0,"proposal amount is explicit and uses grouped text without numeric spinners");
   await amount.fill("۴۴۰٬۰۰۰");await amount.blur();
-  check(await amount.inputValue()==="440,000","Persian approved amount normalizes and groups while retaining a numeric API contract");
+  check(await amount.inputValue()==="۴۴۰٬۰۰۰","Persian approved amount normalizes and groups while retaining a numeric API contract");
   await page.getByLabel("خدمات شامل قیمت",{exact:true}).fill("Printed book with specified binding");
   const approve=page.waitForResponse(response=>response.url().endsWith("/api/admin/orders/"+id+"/quotes")&&response.request().method()==="POST");
   await page.getByRole("button",{name:"ارسال پیشنهاد قیمت",exact:true}).click();

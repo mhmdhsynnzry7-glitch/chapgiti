@@ -1,4 +1,7 @@
 "use client";
+import PrintingIdentifier from "@/components/printing-identifier";
+import {displayDigits,normalizeDigits as canonicalDigits} from "@/lib/persian-digits";
+import CountInput from "./count-input";
 import Pagination from "./pagination";
 import { formatToman } from "@/lib/money";
 import Link from "next/link";
@@ -27,7 +30,7 @@ import {
 import ManagementTable, { DateSort, PageSizeControl } from "./management-table";
 import AdminTickets from "./admin-tickets";
 import { NavigationBadge, NotificationBell } from "./notification-center";
-import { orderServiceLabel,orderServices,optionalOrderPdfs } from "@/lib/order-requirements";
+import { orderServiceLabel,orderServices } from "@/lib/order-requirements";
 import AdminServices from "./admin-services";
 import AdminMagazine from "./admin-magazine";
 import AdminPrintCatalog from "./admin-print-catalog";
@@ -230,7 +233,7 @@ function OrderTable({
   onOpen?: (id: string) => void;
 }) {
   return <ManagementTable remote title="سفارش‌ها" columns={["سفارش / مشتری","آخرین تغییر","مبلغ","وضعیت"]} rows={orders.map(o=>({id:o.id,emphasis:o.attention?.required || o.attention?.unread,values:[o.title,date(o.updated_at || o.created_at),formatToman(o.final_price??o.estimate),statuses[o.status]],
-    cells:[<span key={o.id}>{o.title}<small>{orderServiceLabel(o.service)}</small><OrderAttention state={o.attention}/><small>{o.customer?.trim()||o.phone} · <bdi>{o.code}</bdi></small></span>,null,null,<Status key={o.status} value={o.status} label={statuses[o.status]}/>],
+    cells:[<span key={o.id}>{o.title}<small>{orderServiceLabel(o.service)}</small><OrderAttention state={o.attention}/><small>{o.customer?.trim()||o.phone} · <PrintingIdentifier value={o.code}/></small></span>,null,null,<Status key={o.status} value={o.status} label={statuses[o.status]}/>],
     actions:onOpen?<button onClick={()=>onOpen(o.id)}>{o.attention?.required ? o.attention.label : "بررسی سفارش"}</button>:<Link href={"/admin/orders/"+o.id}>مشاهده</Link>}))}/>;
 }
 function Overview({ initialData }: { initialData?: OverviewResult }) {
@@ -388,6 +391,7 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
   const query = params.get("q") ?? "";
   const [search, setSearch] = useState(query);
   const status = params.get("status") ?? "";
+  const service = params.get("service") ?? "";
   const attention = params.get("attention") ?? "";
   const oldestFirst = params.get("oldestFirst") === "true";
   const pageSize = Number(params.get("pageSize")) || 20;
@@ -407,7 +411,7 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
       "&status=" +
       status +
       "&page=" +
-      page+"&pageSize="+pageSize+"&oldestFirst="+oldestFirst+"&attention="+attention,
+      page+"&pageSize="+pageSize+"&oldestFirst="+oldestFirst+"&attention="+attention+"&service="+encodeURIComponent(service),
     true,
     undefined,
     !selected,
@@ -429,9 +433,9 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
           <h2>مدیریت سفارش‌ها</h2>
           <p>جست‌وجو، بررسی فایل و پیگیری روند تولید</p>
         </div>
-        <a className="button button-outline button-sm" href="/api/admin/export" download="orders.csv">
+        <a className="button button-outline button-sm" href="/api/admin/orders/printing-report.pdf" download="printing-orders.pdf">
           <Download size={16} />
-          خروجی CSV
+          دانلود لیست سفارش‌های در حال چاپ
         </a>
       </div>
       <section className="panel table-panel">
@@ -452,6 +456,7 @@ function Orders({ notify, initialId, initialDetail }: { notify: Notify; initialI
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <select aria-label="فیلتر نوع خدمت" value={service} onChange={e=>filter({service:e.target.value})}><option value="">همه خدمات</option>{Object.entries(orderServices).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>
           <ActionFilter value={attention} change={v=>filter({attention:v})}/>
           <select
             aria-label="فیلتر وضعیت"
@@ -518,7 +523,7 @@ function Messages({ notify }: { notify: Notify }) {
             <p>{m.message}</p>
             <div>
               <small>
-                {m.name} · <Link prefetch={false} href={"tel:" + m.phone}>{m.phone}</Link>
+                {m.name} · <Link prefetch={false} href={"tel:" + m.phone}><PrintingIdentifier value={m.phone}/></Link>
               </small>
               {!m.read && (
                 <button
@@ -559,7 +564,7 @@ function SettingsPage({ notify }: { notify: Notify }) {
 function SettingsEditor({ initial, notify }: { initial: SettingsResult; notify: Notify }) {
   const [site, setSite] = useState(initial.site);
   const [rates, setRates] = useState<Partial<typeof initial.rates>>(initial.rates);
-  const [orderRequirements,setOrderRequirements]=useState(initial.orderRequirements||optionalOrderPdfs);
+  const [orderFileMinimums,setOrderFileMinimums]=useState(initial.orderFileMinimums ?? {});
   const [tab, setTab] = useState("site");
   const [cutDirty, setCutDirty] = useState(false);
   const [savedRates, setSavedRates] = useState(rates);
@@ -585,7 +590,7 @@ function SettingsEditor({ initial, notify }: { initial: SettingsResult; notify: 
     try {
       await api("admin/settings", {
         method: "PUT",
-        body: JSON.stringify(tab === "rates" ? { finishingRates: Object.fromEntries(Object.keys(finishingServices).map(key=>[key,rates[key as keyof typeof rates]])) } : { site, orderRequirements }),
+        body: JSON.stringify(tab === "rates" ? { finishingRates: Object.fromEntries(Object.keys(finishingServices).map(key=>[key,rates[key as keyof typeof rates]])) } : { site, orderFileMinimums }),
       });
       if (tab === "rates") setSavedRates({...rates});
       notify("تنظیمات ذخیره شد.");
@@ -641,16 +646,21 @@ function SettingsEditor({ initial, notify }: { initial: SettingsResult; notify: 
               >
                 {t}
                 <input
-                  value={site[k as keyof typeof site]}
+                  value={k==="phone" ? displayDigits(site.phone) : site[k as keyof typeof site]}
                   required={k === "brand"}
                   type={k === "email" ? "email" : "text"}
                   maxLength={k === "address" ? 300 : 120}
-                  onChange={(e) => setSite({ ...site, [k]: e.target.value })}
+                  onChange={(e) => setSite({ ...site, [k]: k==="phone" ? canonicalDigits(e.target.value) : e.target.value })}
                 />
               </label>
             ))}
             {[ ["instagram", "اینستاگرام"], ["telegram", "تلگرام"], ["bale", "بله"] ].map(([key, title]) => <label className="field" key={key}><span id={"social-label-"+key}>لینک {title}</span><input type="url" dir="ltr" maxLength={500} aria-labelledby={"social-label-"+key} aria-describedby={"social-hint-"+key} value={site[key as "instagram" | "telegram" | "bale"] || ""} placeholder="https://…" onChange={event => setSite({ ...site, [key]: event.target.value })} /><small id={"social-hint-"+key}>اختیاری؛ پیوند حساب یا کانال، بدون پارامتر اضافی.</small></label>)}
-            <fieldset className="full order-document-settings"><legend>مدارک لازم هنگام ثبت سفارش</legend><p>الزام PDF برای هر خدمت را مشخص کنید. این تنظیم فقط روی سفارش‌های جدید اثر دارد.</p>{Object.entries(orderServices).map(([id,label])=><label className="check-field" key={id}><input type="checkbox" checked={orderRequirements[id]===true} onChange={e=>setOrderRequirements({...orderRequirements,[id]:e.target.checked})}/>PDF اولیه برای {label} الزامی است</label>)}</fieldset>
+            <fieldset className="full order-document-settings"><legend>مدارک لازم هنگام ثبت سفارش</legend>
+              {Object.entries(orderServices).map(([id,label])=><label className="field" key={id}>{label}
+                <select aria-label={"حداقل فایل "+label} value={orderFileMinimums[id] ?? (id==="page-layout"?2:1)} disabled={id==="book-printing" || id==="booklet-printing"}
+                  onChange={e=>setOrderFileMinimums({...orderFileMinimums,[id]:Number(e.target.value)})}><option value={1}>حداقل یک فایل</option><option value={2}>حداقل دو فایل</option></select>
+              </label>)}
+            </fieldset>
           </div>
         ) : tab === "rates" ? (
           <>
@@ -659,7 +669,7 @@ function SettingsEditor({ initial, notify }: { initial: SettingsResult; notify: 
             <div className="form-grid">{Object.entries(finishingServices).map(([key, service]) => {
               const tariff = key as keyof typeof rates;
               return <label className="field" key={key}>{service.label}
-                <input aria-label={"تعرفه " + service.label} type="number" required min={0} max={10000000} step={1} dir="ltr" value={Number.isFinite(rates[tariff]) ? rates[tariff] : ""} onChange={e => setRates({ ...rates, [tariff]: e.target.value === "" ? NaN : Number(e.target.value) })} />
+                <CountInput aria-label={"تعرفه " + service.label} required min={0} max={10000000} dir="ltr" value={rates[tariff] ?? Number.NaN} onValueChange={value=>setRates({...rates,[tariff]:value})}/>
                 <small>{formatToman(rates[tariff])} · هر جلد</small>
                 {service.hard && <small>مخصوص جلد سخت</small>}{service.matte && <small>نیازمند سلفون مات</small>}
               </label>;
@@ -760,7 +770,7 @@ function Logs({ type }: { type: "sms" | "audit" }) {
                 {data.map((l) => (
                   <tr key={l.id}>
                     <td>{date(l.created_at)}</td>
-                    <td dir="ltr">{type === "sms" ? l.phone : l.actor}</td>
+                    <td dir="ltr">{type === "sms" && l.phone ? <PrintingIdentifier value={l.phone}/> : l.actor}</td>
                     <td>
                       {type === "sms" ? (
                         <Status

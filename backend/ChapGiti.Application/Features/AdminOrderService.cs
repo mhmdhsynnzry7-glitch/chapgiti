@@ -13,6 +13,7 @@ public sealed class AdminOrderService(
     IOrderCorrectionRepository correctionRepository,
     OrderViewService views,
     ITicketRepository tickets,
+    IPrintingReport report,
     ChapGiti.Application.Orders.IOrderInboxRepository inbox)
 {
     public async Task<UseCaseResult> Overview(Dictionary<string, object?> user)
@@ -35,7 +36,7 @@ public sealed class AdminOrderService(
         });
     }
 
-    public async Task<UseCaseResult> List(string search, string status, string pageValue, int pageSize = 20, bool oldestFirst = false, string attention = "")
+    public async Task<UseCaseResult> List(string search, string status, string pageValue, int pageSize = 20, bool oldestFirst = false, string attention = "", string service = "")
     {
         if (pageSize is < 1 or > 50) throw new UseCaseException(ErrorKind.Invalid, "تعداد در صفحه معتبر نیست.");
         if (search.Length > 100)
@@ -44,7 +45,7 @@ public sealed class AdminOrderService(
             throw new UseCaseException(ErrorKind.Invalid, "وضعیت نامعتبر است.");
         var page = int.TryParse(pageValue, out var number) ? Math.Clamp(number, 1, 100000) : 1;
         var reader = (await sessions.Admin())!;
-        var result = await inbox.Page(new(new("admin",reader.Str("id")),status,Input.NormalizeDigits(search.Trim()),attention,(page-1)*pageSize,pageSize,oldestFirst));
+        var result = await inbox.Page(new(new("admin",reader.Str("id")),status,Input.NormalizeDigits(search.Trim()),attention,(page-1)*pageSize,pageSize,oldestFirst,Service:service));
         return UseCaseResult.Json(new
         {
             orders = result.Items,
@@ -53,21 +54,12 @@ public sealed class AdminOrderService(
         });
     }
 
-    public async Task<UseCaseResult> Export()
+    public async Task<UseCaseResult> Export(CancellationToken cancellation)
     {
-        var orders = await repository.ExportOrders();
-        static string Cell(object? value)
-        {
-            var text = Convert.ToString(value) ?? "";
-            if (Regex.IsMatch(text, @"^[=+@\-\t\r]"))
-                text = "'" + text;
-            return '"' + text.Replace(new string('"', 1), new string('"', 2)) + '"';
-        }
-        var lines = new List<string> { string.Join(",", new[] { "کد", "مشتری", "همراه", "عنوان", "وضعیت", "برآورد", "قیمت نهایی", "تاریخ" }.Select(Cell)) };
-        foreach (var row in orders)
-            lines.Add(string.Join(",", new[] { row["code"], row["customer"], row["phone"], row["title"], OrderWorkflow.Labels.GetValueOrDefault(row.Str("status")), row["estimate"], row["final_price"], row["created_at"] }.Select(Cell)));
-
-        return UseCaseResult.Text("\uFEFF" + string.Join("\r\n", lines), "text/csv; charset=utf-8", "orders.csv");
+        await sessions.Admin();
+        var orders=await repository.ExportOrders();
+        var bytes=await report.Render(orders, DateTimeOffset.UtcNow, cancellation);
+        return UseCaseResult.File(bytes,"application/pdf","printing-orders.pdf",sandbox:true);
     }
 
     public async Task<UseCaseResult> Get(string id)
@@ -79,7 +71,9 @@ public sealed class AdminOrderService(
         var readiness = await production.Assess(order);
         var card = await inbox.Page(new(new("admin",admin.Str("id")),"","","",0,1,Id:id));
         order["attention"] = card.Items.FirstOrDefault()?.GetValueOrDefault("attention");
-        order["spec"] = JsonNode.Parse(order.Str("spec"));
+        var specification = JsonNode.Parse(order.Str("spec"));
+        if(specification?["manualEstimate"]?.GetValue<bool>()==true) order["estimate"]=null;
+        order["spec"] = specification;
         return UseCaseResult.Json(new
         {
             order,
@@ -177,10 +171,10 @@ public sealed class AdminOrderService(
         });
     }
 
-    public async Task<UseCaseResult> Download(string id,bool preview=false)
+    public async Task<UseCaseResult> Download(string id)
     {
         var row = await repository.FindFile(id) ?? throw new UseCaseException(ErrorKind.NotFound, "فایل پیدا نشد.");
-        return UseCaseResult.File(await files.ReadPdf(row.Str("object_key")), "application/pdf", preview?null:row.Str("name"), sandbox: true);
+        return UseCaseResult.File(await files.ReadPdf(row.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(row.Str("name")).ToLowerInvariant(), "application/octet-stream"), row.Str("name"), sandbox: true);
     }
 
     public async Task<UseCaseResult> Customers()

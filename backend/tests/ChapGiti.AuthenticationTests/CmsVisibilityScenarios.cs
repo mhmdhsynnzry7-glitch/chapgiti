@@ -24,6 +24,6 @@ internal static class CmsVisibilityScenarios
         check(host.Data.Settings["banners"]==persisted,"public filtering never rewrites historical banner JSON");
         var retained=await client.GetFromJsonAsync<JsonArray>("/api/admin/portfolio");
         check(JsonNode.DeepEquals(portfolio,retained),"historical portfolio records and image references remain unchanged");
-        check(bootstrap["services"]!.AsArray().Count==6&&bootstrap["rates"]==null,"public services remain available without exposing tariff data");
+        check(bootstrap["services"]!.AsArray().Count==7&&bootstrap["rates"]==null,"public services remain available without exposing tariff data");
     }
 }

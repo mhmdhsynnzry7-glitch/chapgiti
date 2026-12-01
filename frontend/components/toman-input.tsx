@@ -17,7 +17,7 @@ export default function TomanInput({ value, change, ...props }: Props) {
     let i = 0,
       count = 0;
     while (i < display.length && count < position.current) {
-      if (/\d/.test(display[i])) count++;
+      if (/[0-9۰-۹٠-٩]/.test(display[i])) count++;
       i++;
     }
     input.current.setSelectionRange(i, i);

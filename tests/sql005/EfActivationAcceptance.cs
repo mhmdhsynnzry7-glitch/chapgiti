@@ -14,7 +14,7 @@ internal static class EfActivationAcceptance
     private static readonly string Artifacts = Path.Combine(".qa", "ef-activation-" + Guid.NewGuid().ToString("N"));
     private static readonly string[] ExpectedEf = [
         "20261117090230_Legacy009Baseline", "20261117092337_CatalogAndMagazine",
-        "20261118113729_TicketMessageReadState", "20261122130922_CutTariffVersions", "20261123062444_ProposedCutTariffs", "20261124131104_TicketMessageAttachments"
+        "20261118113729_TicketMessageReadState", "20261122130922_CutTariffVersions", "20261123062444_ProposedCutTariffs", "20261124131104_TicketMessageAttachments", "20261126154834_OrderServiceUploads"
     ];
     private static readonly string[] LegacyTables = [
         "Customer_Registrations", "Customer_Accounts", "Admin_Users", "Admin_Usernames",
@@ -197,6 +197,7 @@ internal static class EfActivationAcceptance
                     using var outsider = host.Client();
                     await checks.Request(outsider,"POST","customer/login",new{ phone=OrderWorkflowFixtures.OtherPhone,password=OrderWorkflowFixtures.Password });
                     await ChapGiti.Acceptance.SupportAttachmentChecks.Run(checks.Check, customer, admin, outsider, guest);
+                    await ChapGiti.Acceptance.ServiceUploadChecks.Run(checks.Check,customer,admin,outsider,guest,OrderWorkflowFixtures.Pdf(),allServices:false);
                     await using (var store=database.Store())
                     {
                         await database.Guard(store);
