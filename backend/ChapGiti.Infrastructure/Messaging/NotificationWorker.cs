@@ -26,6 +26,8 @@ internal sealed class NotificationWorker(IServiceScopeFactory scopes, Notificati
     {
         await using var scope = scopes.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<NotificationDeliveryStore>();
+        if (!await store.HasDueWork(token))
+            return false;
         var work = await store.Reserve();
         if (work == null)
             return false;

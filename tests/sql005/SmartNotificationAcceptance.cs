@@ -70,6 +70,17 @@ internal static class SmartNotificationAcceptance
             await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof },400);
             return id;
         }
+        await using (var held = database.Store())
+        {
+            await database.Guard(held);
+            await held.Transaction(async () => {
+                await held.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='ChapGiti.NotificationDispatch',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=0; IF @r<0 THROW 51072,'Fixture dispatch lock busy',1;");
+                using var idle = Worker();
+                var processed = await idle.ProcessOne(default).WaitAsync(TimeSpan.FromSeconds(4));
+                checks.Check(!processed, "empty outbox completes a read-only poll while a different connection owns the exclusive reservation lock");
+                return true;
+            });
+        }
         var firstDevice = await Enroll(customer, "customer");
         var secondDevice = await Enroll(second, "customer");
         var adminDevice = await Enroll(admin, "admin");

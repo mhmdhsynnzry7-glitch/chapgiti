@@ -9,6 +9,12 @@ internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string?
 
 internal sealed partial class NotificationDeliveryStore
 {
+    private IQueryable<NotificationDispatch> Due(DateTime now, bool recoverInterrupted = false) =>
+        db.Context.NotificationOutbox.Where(q => q.DueAt <= now &&
+            ((recoverInterrupted && q.State == "sending") || q.State == "pending" || q.State == "retry" || q.State == "accepted" && q.Channel == "push" && q.Receipt != null && q.ExpiresAt > now));
+
+    internal Task<bool> HasDueWork(CancellationToken token) => Due(Now, recoverInterrupted: true).AnyAsync(token);
+
     // Serialize the short SQL reservation (including the daily cap), never the provider HTTP request.
     internal Task<DispatchWork?> Reserve() => db.Transaction<DispatchWork?>(async () =>
     {
@@ -16,8 +22,7 @@ internal sealed partial class NotificationDeliveryStore
         await db.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='ChapGiti.NotificationDispatch',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; IF @r<0 THROW 51072,'Dispatch reservation busy',1;");
         await db.Context.NotificationOutbox.Where(q => q.State == "sending" && q.DueAt <= now)
             .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "unknown").SetProperty(q => q.ErrorCode, "INTERRUPTED_SEND").SetProperty(q => q.ClaimId, (Guid?)null));
-        var job = await db.Context.NotificationOutbox.Where(q => q.DueAt <= now &&
-            (q.State == "pending" || q.State == "retry" || q.State == "accepted" && q.Channel == "push" && q.Receipt != null && q.ExpiresAt > now))
+        var job = await Due(now)
             .OrderBy(q => q.DueAt).ThenBy(q => q.Id).FirstOrDefaultAsync();
         if (job == null)
             return null;
