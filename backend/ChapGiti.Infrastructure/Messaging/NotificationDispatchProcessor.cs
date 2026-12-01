@@ -1,0 +1,176 @@
+using ChapGiti.Application.Notifications;
+using ChapGiti.Infrastructure.Persistence;
+using ChapGiti.Infrastructure.Persistence.Ef.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace ChapGiti.Infrastructure.Messaging;
+
+internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string? Receipt, DeliveryEnvelope? Message);
+
+internal sealed partial class NotificationDeliveryStore
+{
+    // Serialize the short SQL reservation (including the daily cap), never the provider HTTP request.
+    internal Task<DispatchWork?> Reserve() => db.Transaction<DispatchWork?>(async () =>
+    {
+        var now = Now;
+        await db.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='ChapGiti.NotificationDispatch',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; IF @r<0 THROW 51072,'Dispatch reservation busy',1;");
+        await db.Context.NotificationOutbox.Where(q => q.State == "sending" && q.DueAt <= now)
+            .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "unknown").SetProperty(q => q.ErrorCode, "INTERRUPTED_SEND").SetProperty(q => q.ClaimId, (Guid?)null));
+        var job = await db.Context.NotificationOutbox.Where(q => q.DueAt <= now &&
+            (q.State == "pending" || q.State == "retry" || q.State == "accepted" && q.Channel == "push" && q.Receipt != null && q.ExpiresAt > now))
+            .OrderBy(q => q.DueAt).ThenBy(q => q.Id).FirstOrDefaultAsync();
+        if (job == null)
+            return null;
+        var policy = await Policy();
+        async Task<DispatchWork?> End(string error)
+        {
+            job.State = "cancelled";
+            job.ErrorCode = error;
+            job.ClaimId = null;
+            await db.Context.SaveChangesAsync();
+            return new(job.Id, Guid.Empty, job.Channel, null, null);
+        }
+        if (job.Channel == "push" ? !channels.Push || !policy.PushEnabled : !channels.Sms || !policy.SmsEnabled)
+            return await End("CHANNEL_DISABLED");
+        if (job.State == "accepted")
+        {
+            job.ClaimId = Guid.NewGuid();
+            job.DueAt = now.AddMinutes(2);
+            await db.Context.SaveChangesAsync();
+            return new(job.Id, job.ClaimId.Value, job.Channel, job.Receipt, null);
+        }
+        if (job.ExpiresAt <= now)
+            return await End("EXPIRED");
+        var notice = job.NotificationId == null ? null : await db.Context.Notifications.AsNoTracking().SingleAsync(n => n.Id == job.NotificationId);
+        var device = job.DeviceId == null ? null : await db.Context.NotificationDevices.AsNoTracking().SingleAsync(d => d.Id == job.DeviceId);
+        var sessionId = device?.SessionId ?? job.SessionId;
+        var session = sessionId == null ? null : await db.Context.AuthSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
+        if (sessionId != null && (session == null || session.RevokedAt != null || session.Expires <= clock.GetUtcNow().ToUnixTimeMilliseconds()))
+            return await End("SESSION_ENDED");
+        if (device != null && (device.RevokedAt != null || (job.Purpose == "enroll" ? device.VerifiedAt != null : device.VerifiedAt == null)))
+            return await End("DEVICE_INACTIVE");
+        string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
+        string? address = device?.SubscriberId.ToString("D");
+        if (notice != null)
+        {
+            var owner = new NotificationRecipient(notice.RecipientKind, notice.CustomerId ?? notice.AdminEmail!);
+            if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && policy.SmsPurpose(notice.EventType) != job.Purpose))
+                return await End("POLICY_CHANGED");
+            if (session != null && (owner.Kind == "admin" ? session.LegacyAdminEmail != owner.Id : session.CustomerId != owner.Id))
+                return await End("RECIPIENT_CHANGED");
+            if (owner.Kind == "admin" && !await db.Context.AdminUsernames.AnyAsync(u => u.Username == "admin" && u.Email == owner.Id))
+                return await End("RECIPIENT_CHANGED");
+            if (notice.ReadAt != null && !(notice.EventType == "order.ready" && job.Channel == "sms"))
+                return await End("ALREADY_READ");
+            if (notice.EntityKind == "order")
+            {
+                var order = await db.Context.Orders.AsNoTracking().Where(o => o.Id == notice.EntityId).Select(o => new { o.Version, o.CustomerId, o.Status }).SingleOrDefaultAsync();
+                if (order == null || (owner.Kind == "customer" && order.CustomerId != owner.Id) || order.Version != job.OrderVersion)
+                    return await End("ORDER_CHANGED");
+                if (job.Purpose == "fallback" && await db.Context.OrderViews.AnyAsync(v => v.OrderId == notice.EntityId && v.SeenThroughSequence >= notice.Sequence &&
+                    (owner.Kind == "admin" ? v.AdminEmail == owner.Id : v.CustomerId == owner.Id)))
+                    return await End("ORDER_VIEWED");
+            }
+            else
+            {
+                if (!await db.Context.Tickets.AnyAsync(t => t.Id == notice.EntityId && (owner.Kind == "admin" || t.CustomerId == owner.Id)))
+                    return await End("RECIPIENT_CHANGED");
+                var messageId = notice.DedupeKey.Split(':')[^1];
+                if (await db.Context.TicketMessages.AnyAsync(m => m.TicketId == notice.EntityId && m.Id == messageId && m.ReadAt != null))
+                    return await End("CONVERSATION_READ");
+            }
+            if (job.Channel == "sms")
+            {
+                if (job.Purpose == "fallback")
+                {
+                    var pushes = await db.Context.NotificationOutbox.AsNoTracking().Where(q => q.NotificationId == notice.Id && q.Channel == "push").Select(q => q.State).ToListAsync();
+                    if (pushes.Contains("delivered"))
+                        return await End("PUSH_DELIVERED");
+                    if (pushes.Any(s => s is "pending" or "sending" or "retry" or "accepted" or "unknown"))
+                    {
+                        job.DueAt = now.AddMinutes(1);
+                        await db.Context.SaveChangesAsync();
+                        return new(job.Id, Guid.Empty, job.Channel, null, null);
+                    }
+                }
+                address = owner.Kind == "customer" ? await db.Context.CustomerRegistrations.Where(c => c.Id == owner.Id && c.PhoneVerified)
+                    .Select(c => c.Phone).SingleOrDefaultAsync() : VerifiedAdmin(policy);
+            }
+            title = notice.Title;
+            body = notice.Body;
+            path = NotificationTargets.For(owner, notice.EntityKind, notice.EntityId);
+        }
+        else if (job.Purpose == "enroll" && device != null && session != null)
+        {
+            title = "تأیید دستگاه چاپ گیتی";
+            body = "برای فعال‌کردن اعلان در همین مرورگر، این پیام را باز کنید.";
+            path = (session.LegacyAdminEmail != null ? "/admin/notification-settings" : "/account") + "#device=" + device.Id + "&proof=" + Uri.EscapeDataString(approval.Create(device.Id, session.Id));
+        }
+        else if (job.Purpose == "test" && session?.LegacyAdminEmail != null)
+        {
+            if (job.Channel == "sms")
+                address = VerifiedAdmin(policy);
+        }
+        else
+            return await End("INVALID_TARGET");
+        if (string.IsNullOrEmpty(address))
+            return await End("NO_VERIFIED_DESTINATION");
+        var cap = job.Channel == "push" ? policy.DailyPushLimit : policy.DailySmsLimit;
+        if (await db.Context.NotificationOutbox.CountAsync(q => q.Channel == job.Channel && q.StartedAt >= now.Date) >= cap)
+            return await End("DAILY_LIMIT");
+        job.ClaimId = Guid.NewGuid();
+        job.State = "sending";
+        job.Attempts++;
+        job.StartedAt = now;
+        job.DueAt = now.AddMinutes(2);
+        await db.Context.SaveChangesAsync();
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString())));
+    });
+
+    private string? VerifiedAdmin(DeliveryPolicy p) => p.AdminPhone == channels.VerifiedPhone ? p.AdminPhone : null;
+
+    internal Task Finish(DispatchWork work, DeliveryResult result) => db.Transaction(async () =>
+    {
+        var row = await db.Context.NotificationOutbox.SingleOrDefaultAsync(q => q.Id == work.Id && q.ClaimId == work.Claim);
+        if (row == null)
+            return false;
+        row.ClaimId = null;
+        if (work.Receipt != null && result.Outcome is DeliveryOutcome.Unknown or DeliveryOutcome.Retryable)
+        {
+            row.DueAt = Now.AddMinutes(2);
+        }
+        else
+        {
+            row.ErrorCode = result.ErrorCode;
+            switch (result.Outcome)
+            {
+                case DeliveryOutcome.Accepted:
+                    row.State = "accepted";
+                    row.AcceptedAt ??= Now;
+                    row.Receipt ??= result.Receipt;
+                    row.DueAt = Now.AddMinutes(1);
+                    break;
+                case DeliveryOutcome.Delivered:
+                    row.State = "delivered";
+                    row.AcceptedAt ??= Now;
+                    row.DeliveredAt ??= Now;
+                    row.Receipt ??= result.Receipt;
+                    break;
+                case DeliveryOutcome.Retryable when row.Attempts < 4:
+                    row.State = "retry";
+                    row.DueAt = Now.AddSeconds(15 * Math.Pow(2, row.Attempts - 1));
+                    break;
+                case DeliveryOutcome.Unknown:
+                    row.State = "unknown";
+                    break;
+                default:
+                    row.State = "failed";
+                    if (result.Outcome == DeliveryOutcome.InvalidDevice && row.DeviceId != null)
+                        await db.Context.NotificationDevices.Where(d => d.Id == row.DeviceId && d.RevokedAt == null).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, Now));
+                    break;
+            }
+        }
+        await db.Context.SaveChangesAsync();
+        return true;
+    });
+}

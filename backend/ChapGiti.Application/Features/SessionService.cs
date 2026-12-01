@@ -9,7 +9,9 @@ public sealed class SessionService(
     IAccessSessionRepository credentials,
     IUnitOfWork unitOfWork,
     IRequestSession request,
-    TimeProvider clock)
+    TimeProvider clock,
+    ChapGiti.Application.Notifications.INotificationDeliveryQueue? devices = null,
+    ChapGiti.Application.Notifications.INotificationBrowser? browser = null)
 {
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     private static string Digest(string value, bool administrator = false) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("ChapGiti.Session.v2|" + (administrator ? "administrator|" : "customer|") + value)));
@@ -38,6 +40,8 @@ public sealed class SessionService(
         if (row == null || (row.GetValueOrDefault("legacy_admin_email") != null) != administrator) return null;
         return row;
     }
+
+    public async Task<string> ActiveSessionId(bool admin) => (await Identity(admin) ?? throw Expired()).Str("session_id");
 
     public async Task<Dictionary<string, object?>?> Admin(bool required = true)
     {
@@ -82,6 +86,7 @@ public sealed class SessionService(
         {
             await credentials.LockSecurity();
             await RevokeCurrent(now, admin);
+            if (devices != null && browser?.BrowserHash(false) is string browserHash) await devices.DetachBrowser(browserHash);
             var session = new AccessSession(Input.NewId(), admin ? null : identity, admin ? identity : null,
                 Digest(access, admin), now + AuthenticationPolicy.AccessSeconds * 1000L, expires, null);
             await credentials.InsertSession(session, new(Digest(refresh, admin), session.Id, expires, null), now);

@@ -7,7 +7,6 @@ public sealed class AdminOrderService(
     IUnitOfWork unitOfWork,
     SessionService sessions,
     IPrivateFileStore files,
-    ISmsNotifier sms,
     OrderQuoteService proposals,
     NotificationPublisher notifications,
     OrderProductionReadiness production,
@@ -168,8 +167,6 @@ public sealed class AdminOrderService(
             await sessions.Audit(user.Str("email"), "ویرایش سفارش " + current.Str("code"));
             return current;
         });
-        if (status != order.Str("status"))
-            await sms.Notify(id, order.Str("code"), order.Str("phone"), status, eventId);
         return UseCaseResult.Json(new
         {
             ok = true

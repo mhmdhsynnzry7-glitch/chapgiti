@@ -3,7 +3,7 @@ using ChapGiti.Application.Common;
 
 namespace ChapGiti.Api.Http;
 
-public sealed class HttpSessionContext(IHttpContextAccessor accessor, IConfiguration configuration, IHostEnvironment environment) : IRequestSession
+public sealed class HttpSessionContext(IHttpContextAccessor accessor, IConfiguration configuration, IHostEnvironment environment) : IRequestSession, ChapGiti.Application.Notifications.INotificationBrowser
 {
     private HttpContext Context => accessor.HttpContext ??
         throw new InvalidOperationException("This operation requires an HTTP request.");
@@ -15,6 +15,18 @@ public sealed class HttpSessionContext(IHttpContextAccessor accessor, IConfigura
     {
         if (Site.Scheme != "https" && !LocalDevelopment)
             throw new UseCaseException(ErrorKind.Unavailable, "برای ورود امن، سایت باید با HTTPS در دسترس باشد.");
+    }
+
+    public string? BrowserHash(bool create)
+    {
+        var key = Context.Request.Cookies["giti_notification_browser"];
+        if (key == null || key.Length != 64 || !key.All(char.IsAsciiHexDigit))
+        {
+            if (!create) return null;
+            key = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            Write("giti_notification_browser",key,TimeSpan.FromDays(365));
+        }
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(key)));
     }
 
     public string? GetToken(bool administrator) =>

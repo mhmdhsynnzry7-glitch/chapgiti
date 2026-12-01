@@ -22,7 +22,7 @@ internal static partial class EfActivationAcceptance
     private static readonly string Artifacts = Path.Combine(".qa", "ef-activation-" + Guid.NewGuid().ToString("N"));
     private static readonly string[] ExpectedEf = [
         "20261117090230_Legacy009Baseline", "20261117092337_CatalogAndMagazine",
-        "20261118113729_TicketMessageReadState", "20261122130922_CutTariffVersions", "20261123062444_ProposedCutTariffs", "20261124131104_TicketMessageAttachments", "20261126154834_OrderServiceUploads"
+        "20261118113729_TicketMessageReadState", "20261122130922_CutTariffVersions", "20261123062444_ProposedCutTariffs", "20261124131104_TicketMessageAttachments", "20261126154834_OrderServiceUploads", "20261201202511_SmartNotificationDelivery"
     ];
     private static readonly string[] LegacyTables = [
         "Customer_Registrations", "Customer_Accounts", "Admin_Users", "Admin_Usernames",
@@ -218,6 +218,7 @@ internal static partial class EfActivationAcceptance
                             "every SQL ticket attachment resolves to its exact private bytes and no unreferenced files remain");
                     }
                     await FinalAgreementAcceptance.Run(checks,host,admin,customer,option["id"]!.ToString());
+                    if (!upgrade) await SmartNotificationAcceptance.Run(database, fixtures, checks);
                 }
             }
             catch (Exception error)
@@ -279,11 +280,12 @@ internal static partial class EfActivationAcceptance
         foreach (var file in Directory.GetFiles("backend/ChapGiti.Infrastructure/Persistence/Migrations", "*.sql").Order())
             checks.Check((await database.Read("SELECT checksum FROM dbo.Schema_Migrations WHERE name=@p0", Path.GetFileName(file)))!.Str("checksum") == OrderWorkflowAcceptance.Checksum(file), "full maintenance command registers exact legacy checksum " + Path.GetFileName(file));
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Schema_Migrations"))!.Num("n") == 9, "legacy history has exactly nine entries");
+        checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.tables WHERE name IN ('Notification_Devices','Notification_Outbox') AND schema_id=SCHEMA_ID('dbo')"))!.Num("n") == 2, "outbox and device tables exist on empty and upgraded databases");
         var ids = (await database.Read("SELECT (SELECT MigrationId FROM dbo.__EFMigrationsHistory ORDER BY MigrationId FOR JSON PATH) ids"))!.Str("ids");
         var applied = JsonNode.Parse(ids)!.AsArray().Select(row => row!["MigrationId"]!.GetValue<string>());
         checks.Check(applied.SequenceEqual(ExpectedEf), "all reviewed EF migrations are registered in order");
         checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.foreign_keys WHERE is_disabled=1 OR is_not_trusted=1"))!.Num("n") == 0, "all historical and EF foreign keys are enabled/trusted");
-        checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo')"))!.Num("n") == 37, "fresh/upgrade includes private ticket attachments and separate migration histories");
+        checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo')"))!.Num("n") == 39, "fresh/upgrade retains all previous tables and adds only the two smart notification tables");
     }
 
     private static async Task VerifyCatalogDataset(IsolatedDatabase database, AcceptanceChecks checks)

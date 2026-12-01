@@ -1045,6 +1045,166 @@ namespace ChapGiti.Infrastructure.Persistence.Ef.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.NotificationDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BrowserHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BrowserHash")
+                        .IsUnique()
+                        .HasFilter("[VerifiedAt] IS NOT NULL AND [RevokedAt] IS NULL");
+
+                    b.HasIndex("SubscriberId")
+                        .IsUnique()
+                        .HasFilter("[VerifiedAt] IS NOT NULL AND [RevokedAt] IS NULL");
+
+                    b.HasIndex("SessionId", "RevokedAt");
+
+                    b.ToTable("Notification_Devices", (string)null);
+                });
+
+            modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.NotificationDispatch", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("AcceptedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(4)");
+
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DispatchKey")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(180)");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("NotificationId")
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<long?>("OrderVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(12)");
+
+                    b.Property<string>("Receipt")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("SessionId")
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<DateTime?>("StartedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("DispatchKey")
+                        .IsUnique();
+
+                    b.HasIndex("NotificationId");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("Channel", "StartedAt");
+
+                    b.HasIndex("State", "DueAt");
+
+                    b.ToTable("Notification_Outbox", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_NotificationOutbox_Channel", "[Channel] IN ('push','sms')");
+
+                            t.HasCheckConstraint("CK_NotificationOutbox_Reference", "([Purpose] IN ('direct','fallback') AND [NotificationId] IS NOT NULL AND [SessionId] IS NULL) OR ([Purpose] IN ('enroll','test') AND [NotificationId] IS NULL AND [SessionId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_NotificationOutbox_State", "[State] IN ('pending','sending','retry','accepted','delivered','failed','unknown','cancelled') AND [Attempts]>=0");
+                        });
+                });
+
             modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.Order", b =>
                 {
                     b.Property<string>("Id")
@@ -2192,6 +2352,33 @@ namespace ChapGiti.Infrastructure.Persistence.Ef.Migrations
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .HasConstraintName("FK_Notifications_Customer");
+                });
+
+            modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.NotificationDevice", b =>
+                {
+                    b.HasOne("ChapGiti.Infrastructure.Persistence.Ef.Models.AuthSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.NotificationDispatch", b =>
+                {
+                    b.HasOne("ChapGiti.Infrastructure.Persistence.Ef.Models.NotificationDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ChapGiti.Infrastructure.Persistence.Ef.Models.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("ChapGiti.Infrastructure.Persistence.Ef.Models.AuthSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("ChapGiti.Infrastructure.Persistence.Ef.Models.Order", b =>

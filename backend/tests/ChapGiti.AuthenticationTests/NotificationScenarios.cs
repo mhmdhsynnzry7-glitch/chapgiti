@@ -143,7 +143,7 @@ internal static class NotificationScenarios
         await Request(admin,"POST","admin/orders/"+afterEmail+"/quotes",Send(afterEmail));
         check(data.QuoteRows.Values.Single(q=>q.Str("order_id")==afterEmail).Str("created_by_admin")==AuthFixture.AdminEmail,"proposal FK and new notifications remain attached to the immutable administrator after changing profile email");
         var size=data.NotificationRows.Count;
-        using(var scope=host.App.Services.CreateScope())
+        await using(var scope=host.App.Services.CreateAsyncScope())
         {
             var publisher=scope.ServiceProvider.GetRequiredService<NotificationPublisher>();var uow=scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
             var original=newNotice.DedupeKey.Split(':')[1];

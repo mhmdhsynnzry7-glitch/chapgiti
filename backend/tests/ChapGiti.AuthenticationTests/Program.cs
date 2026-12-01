@@ -62,6 +62,7 @@ await Suite(nameof(ServiceCmsScenarios), () => ServiceCmsScenarios.Run(Check));
 await Suite(nameof(BannerContactScenarios), () => BannerContactScenarios.Run(Check));
 await Suite(nameof(CmsVisibilityScenarios), () => CmsVisibilityScenarios.Run(Check));
 await Suite(nameof(PricingScenarios), () => { PricingScenarios.Run(Check); return Task.CompletedTask; });
+await Suite(nameof(SmartNotificationScenarios), () => SmartNotificationScenarios.Run(Check));
 await Suite(nameof(TransportScenarios), () => { TransportScenarios.Run(Check); return Task.CompletedTask; });
 await Suite(nameof(ApiScenarios), () => ApiScenarios.Run(Check));
 await Suite(nameof(RequestQuoteScenarios), () => RequestQuoteScenarios.Run(Check));
@@ -77,7 +78,7 @@ await Suite(nameof(NotificationDeadlockScenarios), () => NotificationDeadlockSce
     var provider=new MelipayamakOtpSender(http,new MelipayamakOtpOptions(config),new());
     Check(await provider.Send(AuthFixture.Phone)=="0123","provider preserves leading zeroes in a four-digit code");
     var providerRequest=JsonNode.Parse(handler.Body!)!.AsObject();
-    Check(handler.Method==HttpMethod.Post&&handler.Url=="https://console.melipayamak.com/api/send/otp/fake-provider-key-for-offline-tests"&&
+    Check(handler.Method==HttpMethod.Post&&handler.Url=="https://console.melipayamak.com/api/send/otp/"+config["Otp:ApiKey"]&&
         providerRequest.Count==1&&providerRequest["to"]!.ToString()==AuthFixture.Phone,"provider uses HTTP POST, the official console endpoint and an exact to-only payload");
     foreach(var payload in new[]{"{}", """{"code":null,"status":"rejected"}""","""{"code":"123","status":null}""","""{"code":1234,"status":null}""","not json"})
     {

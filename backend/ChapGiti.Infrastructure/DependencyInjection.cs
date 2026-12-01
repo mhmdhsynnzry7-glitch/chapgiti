@@ -1,4 +1,5 @@
 using ChapGiti.Domain.Printing;
+using ChapGiti.Application.Notifications;
 using ChapGiti.Infrastructure.Content;
 using ChapGiti.Infrastructure.Messaging;
 using ChapGiti.Infrastructure.Persistence;
@@ -47,6 +48,15 @@ public static class DependencyInjection
         });
         services.AddSingleton<IPrivateFileStore, PrivateFileStore>();
         services.AddSingleton<IPrivateErrorLog, PrivateErrorLog>();
+        services.AddSingleton<NotificationChannels>();
+        services.AddScoped<NotificationDeliveryStore>();
+        services.AddScoped<INotificationManagement>(p=>p.GetRequiredService<NotificationDeliveryStore>());
+        services.AddScoped<INotificationDeliveryQueue>(p=>p.GetRequiredService<NotificationDeliveryStore>());
+        services.AddHttpClient<PushfaTransport>().RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
+        services.AddHttpClient<MelipayamakNotificationTransport>().RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
+        services.AddScoped<INotificationTransport>(p=>p.GetRequiredService<NotificationChannels>().Simulated ? new MockNotificationTransport("push") : p.GetRequiredService<PushfaTransport>());
+        services.AddScoped<INotificationTransport>(p=>p.GetRequiredService<NotificationChannels>().Simulated ? new MockNotificationTransport("sms") : p.GetRequiredService<MelipayamakNotificationTransport>());
+        services.AddHostedService<NotificationWorker>();
         services.AddScoped<ISmsNotifier, SmsService>();
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IOrderRepository, OrderRepository>();

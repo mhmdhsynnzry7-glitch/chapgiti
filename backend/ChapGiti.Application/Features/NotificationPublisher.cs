@@ -5,7 +5,7 @@ using ChapGiti.Application.Realtime;
 namespace ChapGiti.Application.Features;
 
 /// <summary>Projects committed business events into the in-app channel, inside the caller's UoW.</summary>
-public sealed class NotificationPublisher(INotificationRepository repository, CommittedUpdates? updates = null)
+public sealed class NotificationPublisher(INotificationRepository repository, CommittedUpdates? updates = null, INotificationDeliveryQueue? delivery = null)
 {
     public async Task Publish(BusinessNotification notification)
     {
@@ -23,8 +23,12 @@ public sealed class NotificationPublisher(INotificationRepository repository, Co
             var item = new NotificationItem(Input.NewId(), eventType, entity, notification.EntityId,
                 title, body, NotificationTargets.For(recipient, entity, notification.EntityId), Input.Now(), null);
             var key = eventType + ":" + notification.EventId;
-            if (await repository.InsertNotification(new(recipient, item, key)))
+            var notice = new StoredNotification(recipient, item, key);
+            if (await repository.InsertNotification(notice))
+            {
+                if (delivery != null) await delivery.Enqueue(notice);
                 updates?.Enqueue(RealtimeUpdate.Notifications(recipient, key));
+            }
         }
     }
 

@@ -25,7 +25,7 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         var client=new HttpClient(new HttpClientHandler { UseCookies=true,CookieContainer=cookies??new() }) { BaseAddress=new Uri(Origin) };
         client.DefaultRequestHeaders.Add("Origin",Origin);return client;
     }
-    public static async Task<AcceptanceHost> Start(IsolatedDatabase database)
+    public static async Task<AcceptanceHost> Start(IsolatedDatabase database, SmartNotificationTransports? delivery = null)
     {
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development",ContentRootPath=AppContext.BaseDirectory,Args=[]});
         builder.Configuration.Sources.Clear();
@@ -38,6 +38,16 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         builder.Logging.ClearProviders();builder.Logging.AddProvider(new SafeErrors());builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddInfrastructure();builder.Services.AddChapGitiApi();
         builder.Services.AddSingleton<ISmsNotifier, NoSms>();builder.Services.AddSingleton<IOtpSender, NoOtp>();
+        if (delivery != null)
+        {
+            builder.Configuration["NOTIFICATIONS_PROVIDER_MODE"] = "Mock";
+            builder.Configuration["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] = OrderWorkflowFixtures.OtherPhone;
+            var worker = builder.Services.Single(s => s.ImplementationType == typeof(ChapGiti.Infrastructure.Messaging.NotificationWorker));
+            builder.Services.Remove(worker); // Drive each real reservation deterministically, without sleeping.
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<ChapGiti.Application.Notifications.INotificationTransport>(builder.Services);
+            builder.Services.AddSingleton<ChapGiti.Application.Notifications.INotificationTransport>(delivery.Push);
+            builder.Services.AddSingleton<ChapGiti.Application.Notifications.INotificationTransport>(delivery.Sms);
+        }
         var app=builder.Build();
         // Check the very same scoped SqlStore connection used by services before each API operation.
         app.Use(async (context,next)=>{await database.Guard(context.RequestServices.GetRequiredService<SqlStore>());await next(context);});

@@ -7,5 +7,5 @@ public interface ISmsNotifier
     {
         get;
     }
-    Task Notify(string orderId, string code, string phone, string status, string eventId);
+
 }

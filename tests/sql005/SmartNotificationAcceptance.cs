@@ -1,0 +1,179 @@
+using ChapGiti.Application.Common;
+using ChapGiti.Application.Features;
+using ChapGiti.Application.Notifications;
+using ChapGiti.Domain.Notifications;
+using ChapGiti.Infrastructure.Messaging;
+using ChapGiti.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ChapGiti.SqlAcceptanceTests;
+
+internal sealed class RecordingChannel(string channel) : INotificationTransport
+{
+    public string Channel => channel;
+    public List<DeliveryEnvelope> Messages { get; } = [];
+    public DeliveryOutcome Next { get; set; } = DeliveryOutcome.Accepted;
+    public Task<DeliveryResult> Send(DeliveryEnvelope message, CancellationToken token)
+    {
+        Messages.Add(message);
+        return Task.FromResult(new DeliveryResult(Next, Next == DeliveryOutcome.Accepted ? Guid.NewGuid().ToString() : null));
+    }
+    public Task<DeliveryResult> Status(string receipt, CancellationToken token) =>
+        Task.FromResult(new DeliveryResult(DeliveryOutcome.Delivered, receipt));
+}
+
+internal sealed record SmartNotificationTransports(RecordingChannel Push, RecordingChannel Sms);
+
+internal static class SmartNotificationAcceptance
+{
+    public static async Task Run(IsolatedDatabase database, OrderWorkflowFixtures fixtures, AcceptanceChecks checks)
+    {
+        var channels = new SmartNotificationTransports(new("push"), new("sms"));
+        await using var host = await AcceptanceHost.Start(database, channels);
+        using var admin = host.Client();
+        using var customer = host.Client();
+        using var second = host.Client();
+        using var guest = host.Client();
+        await checks.Request(admin, "POST", "auth/login", new { username = "admin", password = OrderWorkflowFixtures.Password });
+        var login = new { phone = OrderWorkflowFixtures.Phone, password = OrderWorkflowFixtures.Password };
+        await checks.Request(customer, "POST", "customer/login", login);
+        await checks.Request(second, "POST", "customer/login", login);
+        await checks.Request(customer, "GET", "admin/notifications/settings", expected:401);
+        await checks.Request(guest, "GET", "customer/notifications/devices", expected:401);
+        var original = await checks.Request(admin, "GET", "admin/notifications/settings");
+        checks.Check(original["simulated"]!.GetValue<bool>() && !original["policy"]!["pushEnabled"]!.GetValue<bool>(), "SQL notification simulation starts with external delivery disabled");
+        var policy = new DeliveryPolicy { PushEnabled = true, SmsEnabled = true, AdminPhone = OrderWorkflowFixtures.OtherPhone };
+        await checks.Request(admin, "PUT", "admin/notifications/settings", policy with { AdminPhone=OrderWorkflowFixtures.Phone },400);
+        await checks.Request(admin, "PUT", "admin/notifications/settings", policy);
+
+        NotificationWorker Worker() => new(host.Services.GetRequiredService<IServiceScopeFactory>(),
+            host.Services.GetRequiredService<NotificationChannels>(), NullLogger<NotificationWorker>.Instance);
+        async Task Drain()
+        {
+            using var worker = Worker();
+            for (var i = 0; i < 80; i++) if (!await worker.ProcessOne(default)) return;
+            throw new InvalidOperationException("Unexpected notification dispatch loop.");
+        }
+        async Task<long> Count(string predicate, params object?[] values) =>
+            (await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Outbox q WHERE " + predicate, values))!.Num("n");
+        async Task<Guid> Enroll(HttpClient client, string role)
+        {
+            var path = role + "/notifications/devices";
+            var subscriber = Guid.NewGuid();
+            var id = Guid.Parse((await checks.Request(client, "POST", path, new { subscriberId = subscriber }))["id"]!.ToString());
+            await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof = "invalid-fixture-proof" },400);
+            await Drain();
+            var message = channels.Push.Messages.Single(m => m.Address == subscriber.ToString());
+            var proof = Uri.UnescapeDataString(message.Path.Split("&proof=")[1]);
+            await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof });
+            await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof },400);
+            return id;
+        }
+        var firstDevice = await Enroll(customer, "customer");
+        var secondDevice = await Enroll(second, "customer");
+        var adminDevice = await Enroll(admin, "admin");
+        var devices = await checks.Request(customer,"GET","customer/notifications/devices");
+        checks.Check(devices["devices"]!.AsArray().Count(d => d!["active"]!.GetValue<bool>()) == 2, "one customer has two verified independent devices");
+        await checks.Request(admin, "DELETE", "admin/notifications/devices/" + firstDevice, expected:404);
+        await checks.Request(customer, "DELETE", "customer/notifications/devices/" + adminDevice, expected:404);
+        await checks.Request(admin, "POST", "admin/notifications/test", new { channel="push", deviceId=firstDevice },503);
+        await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" });
+        await Drain();
+        checks.Check(channels.Sms.Messages.Single().Address == OrderWorkflowFixtures.OtherPhone, "admin self-test targets only the operator-verified destination");
+        using (var forged = await guest.PostAsync("/api/notifications/boomerang", null))
+            checks.Check((int)forged.StatusCode == 404, "public callback cannot trigger a fallback SMS");
+
+        var order = await fixtures.LegacyOrder("review", null, modern:true);
+        async Task Publish(NotificationEvent type, string eventId, bool rollback = false)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<SqlStore>();
+            await database.Guard(store);
+            var publisher = scope.ServiceProvider.GetRequiredService<NotificationPublisher>();
+            try {
+                await store.Transaction(async () => {
+                    await publisher.Publish(new(type,eventId,order,fixtures.Owner));
+                    if (rollback) throw new OperationCanceledException("Synthetic rollback");
+                    return true;
+                });
+            } catch (OperationCanceledException) when (rollback) { }
+        }
+        var filter = "q.NotificationId IN (SELECT id FROM dbo.Notifications WHERE dedupe_key=@p0)";
+        async Task Due(string key) => await database.Write("UPDATE q SET DueAt=DATEADD(second,-2,SYSUTCDATETIME()) FROM dbo.Notification_Outbox q WHERE " + filter,key);
+        var eventId = Guid.NewGuid().ToString();
+        var key = "quote.issued:" + eventId;
+        await Publish(NotificationEvent.QuoteIssued,eventId,true);
+        checks.Check(await Count(filter,key)==0 && (await database.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE dedupe_key=@p0",key))!.Num("n")==0, "rollback preserves neither inbox nor dispatch");
+        var pushCount = channels.Push.Messages.Count;
+        await Publish(NotificationEvent.QuoteIssued,eventId);
+        await Publish(NotificationEvent.QuoteIssued,eventId);
+        checks.Check(await Count(filter,key)==3 && channels.Push.Messages.Count==pushCount, "idempotent commit records two pushes and one fallback without provider I/O");
+        await Drain();
+        await Due(key); await Drain();
+        await Due(key); await Drain();
+        checks.Check(await Count(filter+" AND q.State='delivered'",key)==2 && await Count(filter+" AND q.ErrorCode='PUSH_DELIVERED'",key)==1, "worker restart polls both receipts and suppresses fallback without a click");
+        channels.Push.Next=DeliveryOutcome.Failed;
+        var rejected = Guid.NewGuid().ToString(); var rejectedKey="quote.issued:"+rejected;
+        await Publish(NotificationEvent.QuoteIssued,rejected); await Drain(); await Due(rejectedKey); await Drain();
+        checks.Check(await Count(filter+" AND q.Channel='sms' AND q.State='accepted'",rejectedKey)==1 && channels.Sms.Messages.Last().Address==OrderWorkflowFixtures.Phone, "confirmed rejection on all devices sends one SMS to the verified customer");
+        channels.Push.Next=DeliveryOutcome.Unknown;
+        var uncertain = Guid.NewGuid().ToString();var uncertainKey="quote.issued:"+uncertain;
+        await Publish(NotificationEvent.QuoteIssued,uncertain); await Drain();await Due(uncertainKey);await Drain();
+        checks.Check(await Count(filter+" AND q.State='unknown'",uncertainKey)==2 && await Count(filter+" AND q.Channel='sms' AND q.Attempts=0",uncertainKey)==1, "ambiguous provider responses neither resend nor authorize SMS");
+        channels.Push.Next=DeliveryOutcome.Accepted;
+
+        var interruptedId = Guid.NewGuid().ToString();
+        var interruptedKey = "order.printing:" + interruptedId;
+        await Publish(NotificationEvent.PrintingStarted, interruptedId);
+        await using (var lostWorker = host.Services.CreateAsyncScope())
+        {
+            var store = lostWorker.ServiceProvider.GetRequiredService<NotificationDeliveryStore>();
+            var reservation = await store.Reserve();
+            checks.Check(reservation?.Message != null, "interrupted worker acquired a committed send before stopping");
+        }
+        await Due(interruptedKey);
+        await Drain();
+        checks.Check(await Count(filter+" AND q.State='unknown' AND q.ErrorCode='INTERRUPTED_SEND' AND q.Attempts=1",interruptedKey)==1, "interrupted send remains unknown after a new worker starts without blind resend");
+
+        var retryId=Guid.NewGuid().ToString();var retryKey="order.binding:"+retryId;
+        channels.Push.Next=DeliveryOutcome.Retryable;
+        await Publish(NotificationEvent.BindingStarted,retryId);
+        await Drain();
+        checks.Check(await Count(filter+" AND q.State='retry' AND q.Attempts=1 AND DATEDIFF(second,q.StartedAt,q.DueAt)>=14",retryKey)==2, "explicitly refused requests wait for backoff");
+        for(var i=1;i<4;i++){await Due(retryKey);await Drain();}
+        checks.Check(await Count(filter+" AND q.State='failed' AND q.Attempts=4",retryKey)==2, "provider-throttled deliveries stop at four attempts");
+        channels.Push.Next=DeliveryOutcome.Accepted;
+        await checks.Request(admin,"PUT","admin/notifications/settings",policy with { DailyPushLimit=0 });
+        var cappedId=Guid.NewGuid().ToString();
+        await Publish(NotificationEvent.PrintingStarted,cappedId);await Drain();
+        checks.Check(await Count(filter+" AND q.ErrorCode='DAILY_LIMIT' AND q.Attempts=0","order.printing:"+cappedId)==2,"daily channel cap prevents provider calls");
+        await checks.Request(admin,"PUT","admin/notifications/settings",policy);
+        var staleId=Guid.NewGuid().ToString();var staleKey="quote.issued:"+staleId;
+        await Publish(NotificationEvent.QuoteIssued,staleId);
+        await database.Write("UPDATE dbo.Orders SET version=version+1 WHERE id=@p0",order);
+        await Due(staleKey);await Drain();
+        checks.Check(await Count(filter+" AND q.ErrorCode='ORDER_CHANGED' AND q.Attempts=0",staleKey)==3,"a subsequent actual order version invalidates all stale messages before send");
+
+        var ticketBody = new { subject="Synthetic notification conversation", message="private synthetic message", idempotencyKey=Guid.NewGuid().ToString() };
+        var ticket = (await checks.Request(customer,"POST","tickets",ticketBody,201))["id"]!.ToString();
+        var replyId = Guid.NewGuid().ToString();
+        await checks.Request(customer,"POST","tickets/"+ticket+"/messages",new { message="Synthetic second note", idempotencyKey=replyId },201);
+        await checks.Request(admin,"POST","admin/tickets/"+ticket+"/read",new { throughId=replyId });
+        var threadFilter="q.NotificationId IN (SELECT id FROM dbo.Notifications WHERE entity_kind='ticket' AND entity_id=@p0)";
+        await database.Write("UPDATE q SET DueAt=SYSUTCDATETIME() FROM dbo.Notification_Outbox q WHERE "+threadFilter,ticket);
+        await Drain();
+        checks.Check(await Count(threadFilter+" AND q.ErrorCode='COALESCED'",ticket)==1 && await Count(threadFilter+" AND q.ErrorCode IN ('CONVERSATION_READ','ALREADY_READ')",ticket)==1 && await Count(threadFilter+" AND q.Channel='sms'",ticket)==0, "active thread acknowledgement cancels deferred delivery and successive messages coalesce");
+        await checks.Request(customer,"POST","customer/logout");
+        await checks.Request(customer,"POST","customer/login",new { phone=OrderWorkflowFixtures.OtherPhone,password=OrderWorkflowFixtures.Password });
+        var switched=await checks.Request(customer,"GET","customer/notifications/devices");
+        checks.Check(switched["devices"]!.AsArray().Count==0, "shared browser cannot inherit the prior customer's device");
+        var remaining=await checks.Request(second,"GET","customer/notifications/devices");
+        checks.Check(remaining["devices"]!.AsArray().Count(d=>d!["active"]!.GetValue<bool>())==1, "other verified customer device survives the shared-browser logout");
+        await checks.Request(second,"DELETE","customer/notifications/devices/"+secondDevice);
+        var absence=Guid.NewGuid().ToString();await Publish(NotificationEvent.QuoteIssued,absence);await Drain();
+        checks.Check(await Count(filter+" AND q.Channel='push'","quote.issued:"+absence)==0 && await Count(filter+" AND q.Channel='sms' AND q.State='accepted'","quote.issued:"+absence)==1, "no active device routes actionable notification directly to SMS");
+        var report=await checks.Request(admin,"GET","admin/notifications/settings");
+        checks.Check(report["report"]!.AsArray().Count>0, "administrator receives persisted grouped delivery statistics");
+    }
+}

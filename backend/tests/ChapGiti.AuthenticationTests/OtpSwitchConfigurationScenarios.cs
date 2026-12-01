@@ -61,7 +61,7 @@ internal static class OtpSwitchConfigurationScenarios
         var notifications = scope.ServiceProvider.GetRequiredService<ISmsNotifier>();
         check(!notifications.Availability.Enabled, "real order notification SMS is also disabled by the local switch");
         // No SQL connection string exists: this must return before both SQL logging and network I/O.
-        await notifications.Notify("unused-order", "unused-code", AuthFixture.Phone, "new", "unused-event");
+        check(typeof(ISmsNotifier).GetMethod("Notify")==null, "legacy order hook cannot send SMS independently of the outbox");
         check(true, "disabled order notifications do not write logs or attempt SQL/network access");
 
         var handler = new ProviderHandler();

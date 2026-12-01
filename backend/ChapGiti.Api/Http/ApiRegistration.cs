@@ -38,6 +38,10 @@ public static class ApiRegistration
         services.AddScoped<OrderProductionReadiness>();
         services.AddScoped<OrderViewService>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<ChapGiti.Application.Notifications.INotificationBrowser, HttpSessionContext>();
+        services.AddScoped<ExternalNotificationService>();
+        services.AddDataProtection();
+        services.AddSingleton<ChapGiti.Application.Notifications.IDeviceApproval, DeviceApproval>();
         services.AddScoped<NotificationPublisher>();
         services.AddScoped<TicketService>();
         services.AddScoped<AdminOrderService>();

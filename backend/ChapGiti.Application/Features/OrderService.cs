@@ -12,7 +12,6 @@ public sealed class OrderService(
     PrintCatalogService catalog,
     CutTariffService tariffs,
     IPrivateFileStore files,
-    ISmsNotifier sms,
     OrderQuoteService proposals,
     NotificationPublisher notifications,
     OrderSubmissionPolicy submission,
@@ -141,7 +140,6 @@ public sealed class OrderService(
                 code = old["code"],
                 estimate = JsonNode.Parse(old.Str("spec"))?["manualEstimate"]?.GetValue<bool>() == true ? null : old["estimate"]
             });
-        await sms.Notify(id, code, customer.Str("phone"), "new", eventId);
         return UseCaseResult.Json(new
         {
             id,

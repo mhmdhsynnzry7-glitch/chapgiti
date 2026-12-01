@@ -1,0 +1,180 @@
+using ChapGiti.Application.Notifications;
+using ChapGiti.Infrastructure.Persistence;
+using ChapGiti.Infrastructure.Persistence.Ef.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace ChapGiti.Infrastructure.Messaging;
+
+internal sealed partial class NotificationDeliveryStore(SqlStore db, NotificationChannels channels, IDeviceApproval approval, TimeProvider clock)
+    : INotificationManagement, INotificationDeliveryQueue
+{
+    private const string SettingsKey = "notification_channels_v1";
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+    public DeliveryConfiguration Configuration => channels.Status;
+    public async Task<DeliveryPolicy> Policy()
+    {
+        var value = await db.Context.Settings.AsNoTracking().Where(s => s.Key == SettingsKey).Select(s => s.Value).SingleOrDefaultAsync();
+        return value == null ? new() : System.Text.Json.JsonSerializer.Deserialize<DeliveryPolicy>(value) ?? throw new InvalidDataException("Invalid notification policy.");
+    }
+    public Task SavePolicy(DeliveryPolicy policy) => db.Transaction(async () =>
+    {
+        policy.Validate(channels.VerifiedPhone);
+        var json = System.Text.Json.JsonSerializer.Serialize(policy);
+        await db.Execute("UPDATE dbo.Settings WITH(UPDLOCK,HOLDLOCK) SET [value]=@p1 WHERE [key]=@p0; IF @@ROWCOUNT=0 INSERT dbo.Settings([key],[value]) VALUES(@p0,@p1)", SettingsKey, json);
+        return true;
+    });
+
+    private IQueryable<NotificationDevice> Owned(NotificationRecipient r) =>
+        from d in db.Context.NotificationDevices
+        join s in db.Context.AuthSessions on d.SessionId equals s.Id
+        where r.Kind == "customer" ? s.CustomerId == r.Id : s.LegacyAdminEmail == r.Id
+        select d;
+
+    private IQueryable<NotificationDevice> Active(NotificationRecipient r)
+    {
+        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        return Owned(r).Where(d => d.VerifiedAt != null && d.RevokedAt == null &&
+            db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > now));
+    }
+    public async Task<object> Devices(NotificationRecipient r, string? browserHash) =>
+        await Owned(r).Where(d => d.RevokedAt == null).OrderByDescending(d => d.CreatedAt).Take(100).Select(d => new
+        {
+            d.Id,
+            d.CreatedAt,
+            current = d.BrowserHash == browserHash,
+            active = d.VerifiedAt != null && db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > clock.GetUtcNow().ToUnixTimeMilliseconds())
+        }).ToListAsync();
+
+    public Task DetachBrowser(string browserHash) => db.Context.NotificationDevices.Where(d => d.BrowserHash == browserHash && d.RevokedAt == null)
+        .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, Now));
+
+    public Task<Guid> Enroll(string sessionId, string browserHash, Guid subscriber) => db.Transaction(async () =>
+    {
+        var policy = await Policy();
+        if (!channels.Push || !policy.PushEnabled)
+            throw Unavailable();
+        var current = await db.Context.NotificationDevices.FirstOrDefaultAsync(d => d.SessionId == sessionId && d.BrowserHash == browserHash && d.SubscriberId == subscriber && d.RevokedAt == null &&
+            (d.VerifiedAt != null || d.CreatedAt > Now.AddMinutes(-10)));
+        if (current != null)
+            return current.Id;
+        var d = new NotificationDevice { Id = Guid.NewGuid(), SubscriberId = subscriber, SessionId = sessionId, BrowserHash = browserHash, CreatedAt = Now };
+        await db.Insert(d);
+        await Queue(null, d.Id, sessionId, "push", "enroll", "enroll/" + d.Id, Now, Now.AddMinutes(10), null);
+        return d.Id;
+    });
+    public Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof) => db.Transaction(async () =>
+    {
+        if (!approval.Valid(deviceId, sessionId, proof))
+            return false;
+        var d = await db.Context.NotificationDevices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == deviceId && x.SessionId == sessionId && x.BrowserHash == browserHash &&
+            x.VerifiedAt == null && x.RevokedAt == null && x.CreatedAt > Now.AddMinutes(-10));
+        if (d == null)
+            return false;
+        await db.Context.NotificationDevices.Where(x => x.Id != d.Id && x.RevokedAt == null && (x.SubscriberId == d.SubscriberId || x.BrowserHash == browserHash))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, Now));
+        return await db.Context.NotificationDevices.Where(x => x.Id == d.Id && x.RevokedAt == null && x.VerifiedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.VerifiedAt, Now)) == 1;
+    });
+    public async Task<bool> Revoke(NotificationRecipient r, Guid id) =>
+        await Owned(r).Where(d => d.Id == id).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, d => d.RevokedAt ?? Now)) == 1;
+
+    private Task Queue(string? notification, Guid? device, string? session, string channel, string purpose, string key, DateTime due, DateTime expires, long? version) =>
+        db.Insert(new NotificationDispatch
+        {
+            NotificationId = notification,
+            DeviceId = device,
+            SessionId = session,
+            Channel = channel,
+            Purpose = purpose,
+            DispatchKey = key,
+            CreatedAt = Now,
+            DueAt = due,
+            ExpiresAt = expires,
+            State = "pending",
+            OrderVersion = version
+        });
+
+    public async Task Enqueue(StoredNotification n)
+    {
+        if (!channels.Push && !channels.Sms)
+            return;
+        if (!db.InTransaction)
+            throw new InvalidOperationException("Delivery requires the notification transaction.");
+        var policy = await Policy();
+        var item = n.Item;
+        if (!policy.Allows(item.EntityKind))
+            return;
+        var support = item.EntityKind == "ticket";
+        var devices = channels.Push && policy.PushEnabled ? await Active(n.Recipient).Select(d => d.Id).ToListAsync() : [];
+        var version = item.EntityKind == "order" ? await db.Context.Orders.Where(o => o.Id == item.EntityId).Select(o => (long?)o.Version).SingleAsync() : null;
+        var now = Now;
+        foreach (var device in devices)
+        {
+            if (support)
+                await db.Context.NotificationOutbox.Where(q => q.DeviceId == device && q.Channel == "push" && (q.State == "pending" || q.State == "retry") &&
+                    db.Context.Notifications.Any(previous => previous.Id == q.NotificationId && previous.EntityKind == "ticket" && previous.EntityId == item.EntityId))
+                    .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "cancelled").SetProperty(q => q.ErrorCode, "COALESCED"));
+            await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now.AddSeconds(20) : now, now.AddHours(24), version);
+        }
+        var sms = policy.SmsPurpose(item.EventType);
+        if (channels.Sms && sms != null && (n.Recipient.Kind == "customer" || policy.AdminPhone != null && policy.AdminPhone == channels.VerifiedPhone))
+            await Queue(item.Id, null, null, "sms", sms, item.Id + "/sms", sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
+    }
+
+    public Task TestAdmin(string sessionId, string channel, Guid? device) => db.Transaction(async () =>
+    {
+        var settings = await Policy();
+        var identity = await db.Context.AuthSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
+        if (identity.LegacyAdminEmail == null)
+            throw Unavailable();
+        if (channel == "push")
+        {
+            if (!channels.Push || !settings.PushEnabled || device == null || !await Active(new("admin", identity.LegacyAdminEmail)).AnyAsync(d => d.Id == device))
+                throw Unavailable();
+        }
+        else if (channel != "sms" || device != null || !channels.Sms || !settings.SmsEnabled || settings.AdminPhone == null || settings.AdminPhone != channels.VerifiedPhone)
+            throw Unavailable();
+        await Queue(null, device, sessionId, channel, "test", "test/" + Guid.NewGuid(), Now, Now.AddMinutes(10), null);
+        return true;
+    });
+    public async Task<object> Report()
+    {
+        var since = Now.AddDays(-30);
+        var deliveries = from q in db.Context.NotificationOutbox.AsNoTracking()
+                         join n in db.Context.Notifications on q.NotificationId equals n.Id into notices
+                         from n in notices.DefaultIfEmpty()
+                         where q.CreatedAt >= since
+                         select new
+                         {
+                             q.Channel,
+                             q.State,
+                             q.ErrorCode,
+                             q.AcceptedAt,
+                             q.DeliveredAt,
+                             ReadAt = (DateTime?)n.ReadAt
+                         };
+        var groups = await deliveries.GroupBy(q => new { q.Channel, q.State, q.ErrorCode })
+            .Select(g => new
+            {
+                g.Key.Channel,
+                g.Key.State,
+                g.Key.ErrorCode,
+                count = g.Count(),
+                accepted = g.Count(q => q.AcceptedAt != null),
+                delivered = g.Count(q => q.DeliveredAt != null),
+                read = g.Count(q => q.ReadAt != null)
+            }).ToListAsync();
+        return groups.Select(g => new
+        {
+            g.Channel,
+            g.State,
+            g.ErrorCode,
+            g.count,
+            g.accepted,
+            g.delivered,
+            g.read,
+            estimatedCredits = channels.UnitCredit(g.Channel) * g.accepted
+        });
+    }
+    private static UseCaseException Unavailable() => new(ErrorKind.Unavailable, "این کانال یا گیرندهٔ تأییدشده برای ارسال آماده نیست.", code: "NOTIFICATION_CHANNEL_UNAVAILABLE");
+}

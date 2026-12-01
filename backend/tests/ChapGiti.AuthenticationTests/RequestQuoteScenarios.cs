@@ -124,7 +124,7 @@ internal static class RequestQuoteScenarios
         await Req(admin,"POST","admin/orders/"+info+"/corrections/review",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=Version(info),revisionId=correction.Id,revisionVersion=2,decision="approve",reason="Reviewed artwork"});
         await Req(admin,"POST","admin/orders/"+info+"/quotes",SendBody(info));
         var grouped=await Req(customer,"GET","customer/orders?page=1&group=decision");check(grouped["total"]!.GetValue<int>()==1,"customer groups count only owned matching request states");
-        using(var scope=host.App.Services.CreateScope()) {
+        await using(var scope=host.App.Services.CreateAsyncScope()) {
             var email=new string('a',64)+"@"+new string('b',63)+"."+new string('c',63)+"."+new string('d',61);
             await scope.ServiceProvider.GetRequiredService<OrderQuoteService>().Send(info,
                 System.Text.Json.JsonSerializer.SerializeToNode(SendBody(info))!.AsObject(),new(){["id"]=AuthFixture.AdminEmail,["email"]=email});

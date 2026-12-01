@@ -49,6 +49,9 @@ public partial class ChapGitiDbContext : DbContext
 
     public virtual DbSet<Message> Messages { get; set; }
 
+    public DbSet<NotificationDevice> NotificationDevices => Set<NotificationDevice>();
+    public DbSet<NotificationDispatch> NotificationOutbox => Set<NotificationDispatch>();
+
     public virtual DbSet<Notification> Notifications { get; set; }
 
     public virtual DbSet<Order> Orders { get; set; }
