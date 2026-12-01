@@ -107,7 +107,7 @@ internal static class OrderCorrectionScenarios
         var correction=Correction(id,true);await Task.WhenAll(Req(admin,"POST","admin/orders/"+id+"/corrections",correction),Req(admin,"POST","admin/orders/"+id+"/corrections",correction));
         var revision=data.CorrectionRows.Values.Single(c=>c.OrderId==id);
         check(revision.RequiresNewPdf&&revision.State=="requested"&&data.Orders[id].Str("approved_file_id")==""&&data.Orders[id].Str("status")=="review","correction request pauses the queue and clears production-file readiness once");
-        check(data.NotificationRows.Values.Count(n=>n.Notice.Item.EventType=="order.information_requested"&&n.Notice.Item.EntityId==id)==1,"concurrent idempotent correction request produces one customer notification");
+        check(data.NotificationRows.Values.Count(n=>n.Notice.Item.EventType=="order.correction_requested"&&n.Notice.Item.EntityId==id)==1,"concurrent idempotent correction request produces one customer notification");
         await Req(admin,"POST","admin/orders/"+id+"/start-printing",Start(id),409);
         await Req(admin,"PATCH","admin/orders/"+id,new{idempotencyKey=Guid.NewGuid().ToString(),version=Version(id),status="printing",finalPrice=200000},409);
         await Req(customer,"POST","customer/orders/"+id+"/corrections/submit",Submission(id,originalId),409,"CORRECTION_NEW_PDF_REQUIRED");

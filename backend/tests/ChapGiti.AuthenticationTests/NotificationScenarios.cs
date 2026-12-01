@@ -51,16 +51,19 @@ internal static class NotificationScenarios
             return id;
         }
         var id=await Create();
-        var newNotice=data.NotificationRows.Values.Single().Notice;
+        var newNotice=data.NotificationRows.Values.Single(row=>row.Notice.Item.EventType=="order.created").Notice;
+        var receipt=data.NotificationRows.Values.Single(row=>row.Notice.Item.EventType=="order.received").Notice;
+        check(receipt.Recipient.Kind=="customer" && receipt.Item.TargetPath=="/account/orders/"+id,"submission receipt belongs only to its customer");
+        await Request(customer,"POST","customer/notifications/"+receipt.Item.Id+"/read",new{});
         check(newNotice.Recipient==new NotificationRecipient("admin",AuthFixture.AdminEmail)&&newNotice.Item.TargetPath=="/admin/orders/"+id,"request recipient is fixed administrator and target is an internal owned entity route");
         await Request(admin,"GET","admin/orders/"+id); await Request(admin,"POST","admin/orders/"+id+"/open",new{});
-        check(data.NotificationRows.Count==1,"passive reads and explicit review opening do not invent notifications");
+        check(data.NotificationRows.Count==2,"passive reads and explicit review opening do not invent notifications");
         object Send(string order)=>new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=Version(order),amountToman=220000,scopeText="Safe quoted scope",deliveryTerms="",exclusionsText=""};
         var send=Send(id); await Request(admin,"POST","admin/orders/"+id+"/quotes",send); await Request(admin,"POST","admin/orders/"+id+"/quotes",send);
         var quote=data.QuoteRows.Values.Single(q=>q.Str("order_id")==id).Str("id");
         check(Count("quote.issued",id)==1,"issuing/retrying an immutable quote creates one owner notification");
         var ownPage=await Request(customer,"GET","customer/notifications"); var foreignPage=await Request(other,"GET","customer/notifications");
-        var ownNotice=ownPage["items"]!.AsArray().Single()!;
+        var ownNotice=ownPage["items"]!.AsArray().Single(row=>row!["eventType"]!.ToString()=="quote.issued")!;
         check(ownNotice["targetPath"]!.ToString()=="/account/orders/"+id&&foreignPage["total"]!.GetValue<int>()==0,"quote notification only reaches its owner and deep links to current proposal");
         var noticeId=ownNotice["id"]!.ToString();
         await Request(other,"POST","customer/notifications/"+noticeId+"/read",new{},404);
@@ -109,7 +112,7 @@ internal static class NotificationScenarios
         data.Assets[replacementKey] = WorkflowTestData.Pdf();
         await Request(customer,"POST","customer/orders/"+info+"/information",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=Version(info),message="Scope clarified"});
         await Request(admin,"PATCH","admin/orders/"+info,new{idempotencyKey=Guid.NewGuid().ToString(),version=Version(info),status="cancelled",note="Public reason"});
-        check(Count("order.information_requested",info)==1&&Count("order.information_provided",info)==1&&Count("order.rejected",info)==1,"information request, customer completion and reasoned rejection notify the opposite audience");
+        check(Count("order.correction_requested",info)==1&&Count("order.correction_submitted",info)==1&&Count("order.rejected",info)==1,"information request, customer completion and reasoned rejection notify the opposite audience");
         foreach(var kind in new[]{"general","order","consultation"}) {
             var beforeRetired=data.NotificationRows.Count;
             await Request(customer,"POST","tickets",new{idempotencyKey=Guid.NewGuid().ToString(),subject="Private subject",message="Private message",orderId=kind=="order"?id:"",consultation=kind=="consultation"},201);

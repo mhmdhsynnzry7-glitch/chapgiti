@@ -74,22 +74,22 @@ internal static class RealtimeScenarios
         var key=Guid.NewGuid().ToString(); object spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"};
         var creation=new{idempotencyKey=key,title="Realtime isolated request",spec};
         var order=(await Request(customer,"POST","orders",creation,201))["id"]!.ToString();
-        await RealtimeSocket.Eventually(()=>management.Events.Count==1);
-        check(own.Events.IsEmpty && foreign.Events.IsEmpty,"realtime print requests notify only the administrator audience");
+        await RealtimeSocket.Eventually(()=>management.Events.Count==1 && own.Events.Count==1);
+        check(own.Events.Count==1 && foreign.Events.IsEmpty,"realtime receipt reaches its owner and the new-request alert reaches the administrator");
         await Request(customer,"POST","orders",creation);
         await Task.Delay(80);
         check(management.Events.Count==1,"realtime idempotent HTTP retries do not dispatch duplicate notification events");
         await Request(admin,"POST","admin/orders/"+order+"/open",new{});
         await Request(admin,"POST","admin/orders/"+order+"/quotes",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=host.Data.Orders[order]["version"],amountToman=220000,scopeText="Isolated terms",deliveryTerms="",exclusionsText=""});
-        await RealtimeSocket.Eventually(()=>own.Events.Count==1);
+        await RealtimeSocket.Eventually(()=>own.Events.Count==2);
         check(foreign.Events.IsEmpty && management.Events.Count==1,"realtime quote notification reaches only its customer, never another customer or the admin inbox");
-        var payload=own.Events.Single().AsObject();
+        var payload=own.Events.Last().AsObject();
         check(payload.Count==2 && payload["kind"]!.ToString()=="notifications" && payload["eventId"]!.ToString().Length==64,
             "realtime payload is an opaque invalidation hint without content, personal information, credentials or entity data");
         await using var secondDevice=await RealtimeSocket.Open(host,customer,customerCookies,"customer","notifications");
         var noticeId=host.Data.NotificationRows.Values.Single(row=>row.Notice.Item.EventType=="quote.issued").Notice.Item.Id;
         await Request(customer,"POST","customer/notifications/"+noticeId+"/read",new{});
-        await RealtimeSocket.Eventually(()=>own.Events.Count==2&&secondDevice.Events.Count==1);
+        await RealtimeSocket.Eventually(()=>own.Events.Count==3&&secondDevice.Events.Count==1);
         check(foreign.Events.IsEmpty,"realtime read-state changes synchronize other devices of the same customer only");
         var ticket=(await Request(customer,"POST","tickets",new{subject="General support",message="Open conversation"},201))["id"]!.ToString();
         await using var thread=await RealtimeSocket.Open(host,customer,customerCookies,"customer","support");

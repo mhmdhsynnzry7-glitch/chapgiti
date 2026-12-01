@@ -3,7 +3,7 @@ namespace ChapGiti.Domain.Notifications;
 // Channel independent events. No browser/device token, SMS or delivery transport lives here.
 public enum NotificationEvent
 {
-    RequestCreated, QuoteIssued, QuoteAccepted, QuoteRevisionRequested, QuoteDeclined,
+    RequestCreated, RequestReceived, RequestEdited, CorrectionRequested, CorrectionSubmitted, QuoteIssued, QuoteAccepted, QuoteRevisionRequested, QuoteDeclined,
     InformationRequested, InformationProvided, RequestRejected, PrintingStarted,
     BindingStarted, OrderReady, OrderCompleted, TicketCreated, ConsultationRequested, TicketMessage,
     CorrectionApproved, CorrectionRejected, DeliveryTermsIssued, DeliveryTermsAccepted, DeliveryTermsAmendmentRequested

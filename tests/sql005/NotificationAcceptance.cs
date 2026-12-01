@@ -40,7 +40,7 @@ internal static class NotificationAcceptance
         async Task<long> Version()=>(await Detail())["order"]!["version"]!.GetValue<long>();
         checks.Check(await Count("order.created")==1,"real SQL new-request retry persists exactly one admin notification");
         await checks.Request(admin,"POST","admin/orders/"+id+"/open");await Detail();
-        checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE entity_id=@p0",id))!.Num("n")==1,"opening and GET do not create additional SQL notifications");
+        checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE entity_id=@p0",id))!.Num("n")==2,"opening and GET do not create additional SQL notifications");
         var send=new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=await Version(),amountToman=450000,scopeText="SQL notification commercial scope",deliveryTerms="",exclusionsText=""};
         await checks.Request(admin,"POST","admin/orders/"+id+"/quotes",send);await checks.Request(admin,"POST","admin/orders/"+id+"/quotes",send);
         checks.Check(await Count("quote.issued")==1,"SQL proposal projection is deduplicated by actual recipient and event");

@@ -41,6 +41,10 @@ public sealed class NotificationPublisher(INotificationRepository repository, Co
     // Deliberately no user-entered text, price, phone, PDF URL or private administrative note.
     private static (string EventType, string Entity, string Title, string Body) Content(NotificationEvent type) => type switch
     {
+        NotificationEvent.RequestReceived => ("order.received", "order", "درخواست چاپ شما ثبت شد", "رسید درخواست در جزئیات سفارش در دسترس است."),
+        NotificationEvent.RequestEdited => ("order.request_edited", "order", "مشخصات درخواست ویرایش شد", "مشخصات به‌روزشده را در جزئیات سفارش ببینید."),
+        NotificationEvent.CorrectionRequested => ("order.correction_requested", "order", "فایل سفارش نیاز به اصلاح دارد", "درخواست اصلاح فایل را در جزئیات سفارش بررسی کنید."),
+        NotificationEvent.CorrectionSubmitted => ("order.correction_submitted", "order", "فایل اصلاح‌شده دریافت شد", "اصلاحیه را در جزئیات سفارش بررسی کنید."),
         NotificationEvent.RequestCreated => ("order.created", "order", "درخواست چاپ جدید", "یک درخواست چاپ برای بررسی ثبت شده است."),
         NotificationEvent.DeliveryTermsIssued => ("order.terms_issued", "order", "شرایط نهایی آماده است", "در جزئیات سفارش، فایل و شرایط تحویل را بررسی کنید."),
         NotificationEvent.DeliveryTermsAmendmentRequested => ("order.terms_amendment", "order", "درخواست اصلاح شرایط", "مشتری برای شرایط نهایی چاپ و تحویل درخواست اصلاح ثبت کرد."),

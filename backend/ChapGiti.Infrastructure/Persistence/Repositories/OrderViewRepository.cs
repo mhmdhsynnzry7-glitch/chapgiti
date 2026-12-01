@@ -17,14 +17,14 @@ internal sealed class OrderViewRepository(SqlStore db) : IOrderViewRepository
             SELECT COUNT_BIG(*) n FROM (
                 SELECT n.entity_id,MAX(n.sequence) latest FROM dbo.Notifications n
                 JOIN dbo.Orders o ON o.id=n.entity_id
-                WHERE n.entity_kind='order' AND n.{owner}=@p0 AND (@p1='admin' OR o.customer_id=@p0)
+                WHERE n.entity_kind='order' AND n.event_type<>'order.received' AND n.{owner}=@p0 AND (@p1='admin' OR o.customer_id=@p0)
                 GROUP BY n.entity_id
             ) activity LEFT JOIN dbo.Order_Views v ON v.order_id=activity.entity_id AND v.{owner}=@p0
             CROSS APPLY(SELECT COALESCE((SELECT CONVERT(bigint,[value]) FROM dbo.Settings WHERE [key]='order_seen_baseline_sequence'),0) baseline) baselineState
             WHERE activity.latest>CASE WHEN v.seen_through_sequence>baselineState.baseline THEN v.seen_through_sequence ELSE baselineState.baseline END
             """,r.Id,r.Kind))!.Num("n");
     }
-    public async Task<long> LatestSequence(string id,NotificationRecipient r) => !await SupportsViews()?0:await db.Context.Notifications.Where(n=>n.EntityKind=="order"&&n.EntityId==id&&n.RecipientKind==r.Kind&&(r.Kind=="customer"?n.CustomerId==r.Id:n.AdminEmail==r.Id)).MaxAsync(n=>(long?)n.Sequence)??0;
+    public async Task<long> LatestSequence(string id,NotificationRecipient r) => !await SupportsViews()?0:await db.Context.Notifications.Where(n=>n.EntityKind=="order"&&n.EventType!="order.received"&&n.EntityId==id&&n.RecipientKind==r.Kind&&(r.Kind=="customer"?n.CustomerId==r.Id:n.AdminEmail==r.Id)).MaxAsync(n=>(long?)n.Sequence)??0;
     public async Task<bool> MarkViewed(string id,NotificationRecipient r,long through,string now)
     {
         var owner=Owner(r);

@@ -55,7 +55,8 @@ internal static class OrderAttentionScenarios
         var tracking=data.Orders[id].Str("code");
         check(System.Text.RegularExpressions.Regex.IsMatch(tracking,"^CG-[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$") && data.SimulatedTrackingCollisions==0,"a retried tracking code is short, independent from the internal id and excludes ambiguous characters");
         await Req(customer,"POST","orders",create);
-        check(await Counts(admin,"admin")== (1,1)&&await Counts(customer,"customer")== (0,0),"new order creates one administrator unseen order and no fabricated customer attention");
+        check(await Counts(admin,"admin")== (1,1)&&await Counts(customer,"customer")== (1,0),"customer receipt is unread but requires no order action");
+        await Req(customer,"POST","customer/notifications/read-all",new{});
         await Req(admin,"GET","admin/orders");var detail=await Req(admin,"GET","admin/orders/"+id);
         check((await Counts(admin,"admin")).Orders==1&&data.OrderViews.Count==0,"listing and passive details/menu reads never mark orders seen");
         await Req(admin,"POST","admin/notifications/read-all",new{});

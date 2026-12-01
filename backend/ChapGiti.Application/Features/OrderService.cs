@@ -129,6 +129,7 @@ public sealed class OrderService(
             await correctionRepository.SaveSpecification(id, saved.ToJsonString());
             await repository.InsertInitialEvent(eventId, id, created);
             await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.RequestCreated, eventId, id, customer.Str("id"), ToAdministrators: true));
+            await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.RequestReceived, eventId, id, customer.Str("id")));
             return null;
         });
         }
@@ -187,7 +188,10 @@ public sealed class OrderService(
             }
             if(await repository.UpdateRequest(id,version,title,spec.ToJsonString(),status,now)!=1)
                 throw new UseCaseException(ErrorKind.Conflict,"سفارش هم‌زمان تغییر کرده است.",code:"ORDER_VERSION_CONFLICT");
-            await adminOrders.InsertEvent(Input.NewId(),id,status,"مشخصات درخواست ویرایش شد.",role,now);
+            var eventId = Input.NewId();
+            await adminOrders.InsertEvent(eventId,id,status,"مشخصات درخواست ویرایش شد.",role,now);
+            await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.RequestEdited, eventId, id,
+                order.Str("customer_id"), ToAdministrators: !administrator));
             return true;
         });
         return UseCaseResult.Json(new { ok=true });

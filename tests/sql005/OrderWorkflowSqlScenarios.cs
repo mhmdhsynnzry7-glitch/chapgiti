@@ -38,7 +38,7 @@ internal static class OrderWorkflowSqlScenarios
         await Task.WhenAll(api.Request(api.Administrator,"POST","admin/orders/"+id+"/corrections",correction),api.Request(api.Administrator,"POST","admin/orders/"+id+"/corrections",correction));
         var cycle=(await api.Detail(id))["corrections"]!.AsArray().Last()!;var revision=cycle["id"]!.ToString();
         checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Order_Corrections WHERE order_id=@p0",id))!.Num("n")==1&&
-            (await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE entity_id=@p0 AND event_type='order.information_requested'",id))!.Num("n")==1,"concurrent correction requests commit one cycle and one notification through real SQL locks");
+            (await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE entity_id=@p0 AND event_type='order.correction_requested'",id))!.Num("n")==1,"concurrent correction requests commit one cycle and one notification through real SQL locks");
         await BothGates(api,id,"ORDER_CORRECTION_REQUIRED");
         await api.Request(api.Customer,"POST","customer/orders/"+id+"/corrections/submit",await api.Submission(id),409,"CORRECTION_NEW_PDF_REQUIRED");
         await api.Request(api.Customer,"POST","customer/orders/"+id+"/corrections/submit",await api.Submission(id,originalId),409,"CORRECTION_NEW_PDF_REQUIRED");

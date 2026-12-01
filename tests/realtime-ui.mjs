@@ -48,6 +48,8 @@ export async function realtimeChecks({browser,page:admin,base,check,control}) {
     assert.equal(created.status, 201);
     const { id: order } = created.body;
     const adminNotice=await notice(admin,"admin",order,"order.created");assert.ok(adminNotice);
+    const receipt=await notice(customer,"customer",order,"order.received");assert.ok(receipt);
+    await api(customer,"POST","customer/notifications/"+receipt.id+"/read",{});
     await until(()=>center(admin).locator('[data-notification-id="'+adminNotice.id+'"]').isVisible(),"admin receives committed notification without focus, polling or reload");
     check(true,"realtime administrator notification and badge update from another view in under five seconds");
     check(await center(outsider).locator(".notification-item").count()===0,"realtime notification never appears in another customer's center");

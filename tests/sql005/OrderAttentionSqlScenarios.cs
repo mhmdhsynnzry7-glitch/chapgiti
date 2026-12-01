@@ -20,7 +20,8 @@ internal static class OrderAttentionSqlScenarios
         var request=OrderWorkflowApi.Creation();
         var idNew=(await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(request,OrderWorkflowFixtures.Pdf()),201))["id"]!.ToString();
         await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(request,OrderWorkflowFixtures.Pdf()));
-        api.Checks.Check(await api.Counts(api.Administrator,"admin")== (1,1)&&await api.Counts(api.Customer,"customer")== (0,0),"SQL request retry persists exactly one administrator notice and independent unseen-order badge");
+        api.Checks.Check(await api.Counts(api.Administrator,"admin")== (1,1)&&await api.Counts(api.Customer,"customer")== (1,0),"SQL request retry persists one receipt and independently counts order attention");
+        await api.Request(api.Customer,"POST","customer/notifications/read-all",new{});
         var views=(await api.Database.Read("SELECT COUNT(*) n FROM dbo.Order_Views"))!.Num("n");
         await api.Request(api.Administrator,"GET","admin/orders");var detailNew=await api.Detail(idNew);
         await api.Request(api.Administrator,"GET","admin/notifications");

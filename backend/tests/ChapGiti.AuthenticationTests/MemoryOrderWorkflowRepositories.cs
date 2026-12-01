@@ -36,7 +36,7 @@ internal sealed class MemoryOrderCorrectionRepository(MemoryApiData data):IOrder
 internal sealed class MemoryOrderViewRepository(MemoryApiData data):IOrderViewRepository
 {
     public Task<bool> SupportsViews()=>Task.FromResult(data.OrderViewsAvailable);
-    private IEnumerable<(StoredNotification Notice,long Sequence)> Owned(NotificationRecipient r)=>data.NotificationRows.Values.Where(n=>n.Notice.Recipient==r && n.Notice.Item.EntityKind=="order" && data.Orders.TryGetValue(n.Notice.Item.EntityId,out var o) && (r.Kind=="admin" || o.Str("customer_id")==r.Id));
+    private IEnumerable<(StoredNotification Notice,long Sequence)> Owned(NotificationRecipient r)=>data.NotificationRows.Values.Where(n=>n.Notice.Recipient==r && n.Notice.Item.EntityKind=="order" && n.Notice.Item.EventType!="order.received" && data.Orders.TryGetValue(n.Notice.Item.EntityId,out var o) && (r.Kind=="admin" || o.Str("customer_id")==r.Id));
     public Task<long> UnseenOrders(NotificationRecipient r)
     {
         var baseline=data.Settings.TryGetValue("order_seen_baseline_sequence",out var value)?long.Parse(value):0;

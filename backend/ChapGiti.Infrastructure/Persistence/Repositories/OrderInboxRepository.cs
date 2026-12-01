@@ -23,7 +23,7 @@ internal sealed class OrderInboxRepository(SqlStore db) : IOrderInboxRepository
             OUTER APPLY (SELECT 1 issued,JSON_VALUE(lastTerms.doc,'$.acceptedAt') accepted
                WHERE JSON_VALUE(lastTerms.doc,'$.supersededAt') IS NULL AND JSON_VALUE(lastTerms.doc,'$.fileId')=o.approved_file_id
                AND JSON_VALUE(lastTerms.doc,'$.quoteId')=q.id AND COALESCE(JSON_VALUE(lastTerms.doc,'$.correctionId'),'')=COALESCE(c.id,'')) terms
-            OUTER APPLY (SELECT MAX(n.sequence) seq FROM dbo.Notifications n WHERE n.entity_kind='order' AND n.entity_id=o.id
+            OUTER APPLY (SELECT MAX(n.sequence) seq FROM dbo.Notifications n WHERE n.entity_kind='order' AND n.event_type<>'order.received' AND n.entity_id=o.id
                AND (({admin}=1 AND n.admin_email={actor}) OR ({admin}=0 AND n.customer_id={actor}))) notice
             LEFT JOIN dbo.Order_Views v ON v.order_id=o.id AND (({admin}=1 AND v.admin_email={actor}) OR ({admin}=0 AND v.customer_id={actor}))
             OUTER APPLY (SELECT TRY_CONVERT(bigint,[value]) seq FROM dbo.Settings WHERE [key]='order_seen_baseline_sequence') baseline
