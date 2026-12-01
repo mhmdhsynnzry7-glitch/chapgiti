@@ -1,3 +1,4 @@
+import { BrandSymbol } from "@/components/ui";
 import { Check, Smartphone, UserRound } from "lucide-react";
 import type { CustomerProfile } from "@/lib/customer";
 import CustomerAuthForm from "@/components/customer-auth-form";
@@ -17,7 +18,7 @@ export default function CustomerEntry({
 
   return <section className="customer-entry">
     <div className="entry-visual">
-      <span className="eyebrow">حساب مشتریان چاپ گیتی</span>
+      <span className="eyebrow"><BrandSymbol />حساب مشتریان چاپ گیتی</span>
       <h2>یک حساب،<br />از برآورد تا سفارش.</h2>
       <p>هزینهٔ چاپ را محاسبه کن و درخواست‌ها، پیشنهادها و مراحل سفارش را در یک حساب دنبال کن.</p>
       <div className="entry-book"><i /><b>هر کتاب،<br />یک شروع<br />تازه است.</b><small>چاپ گیتی</small></div>

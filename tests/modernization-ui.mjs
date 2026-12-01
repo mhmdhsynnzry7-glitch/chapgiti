@@ -173,6 +173,8 @@ try {
   } else if(process.argv.includes("--public-indexing")) {
     await login(page,adminPhone); await adminLogin(page,"/admin/articles");
     await publicIndexingChecks({page,base,check});
+    const { officialBrandChecks } = await import("./official-brand-ui.mjs");
+    await officialBrandChecks({browser,page,base,check});
   } else if(process.argv.includes("--workflow-modernization")){
     await login(page,adminPhone);await adminLogin(page,"/admin/settings");
     await workflowModernizationChecks({page,browser,base,check,control});

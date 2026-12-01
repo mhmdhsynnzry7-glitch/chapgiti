@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
   experimental: { proxyClientMaxBodySize: 158334976 },
+  async redirects() {
+    return [{ source: "/favicon.svg", destination: "/favicon.ico", permanent: true }];
+  },
   async headers() {
     return [{
       source: "/:path*",

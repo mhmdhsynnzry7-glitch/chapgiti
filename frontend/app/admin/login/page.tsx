@@ -7,7 +7,7 @@ export const metadata = { title: "ورود مدیر", robots: { index: false, fo
 export default async function Page({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeAdminNext((await searchParams).next);
   if (await currentAdmin()) redirect(next);
-  return <main id="main" className="admin-login"><Brand /><h1>ورود مدیریت چاپ گیتی</h1>
+  return <main id="main" className="admin-login"><Brand symbol /><h1>ورود مدیریت چاپ گیتی</h1>
     <p>با نام کاربری ثابت admin و رمز حساب مدیریت وارد شوید.</p><AdminLogin next={next} />
     <Link href="/" className="text-link">بازگشت به وب‌سایت</Link></main>;
 }

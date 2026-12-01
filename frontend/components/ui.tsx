@@ -1,4 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
+import { officialLogo } from "@/lib/brand";
 import {
   BookOpen,
   ArrowUpLeft,
@@ -24,24 +26,33 @@ export {
   Truck,
   ChevronLeft,
 };
+export function BrandSymbol() {
+  return <Image className="brand-symbol" src="/brand/chap-giti-symbol.png" alt="" width={48} height={48} />;
+}
+
 export function Brand({
   name = "چاپ گیتی",
   light = false,
+  symbol = false,
 }: {
   name?: string;
   light?: boolean;
+  symbol?: boolean;
 }) {
+  const showName = symbol || name !== "چاپ گیتی";
   return (
     <Link prefetch={false}
-      className={"brand " + (light ? "light" : "")}
+      className={["brand", light && "light", showName && "brand-with-name"].filter(Boolean).join(" ")}
       href="/"
       aria-label={name + "، صفحه اصلی"}
     >
-      <span className="brand-icon">
-        <BookOpen size={27} />
-      </span>
+      {symbol ? <BrandSymbol /> : (
+        <Image {...officialLogo} className="brand-logo" alt={name}
+          sizes={light ? "128px" : "(max-width: 600px) 72px, 96px"}
+          loading={light ? "lazy" : "eager"} />
+      )}
       <span>
-        <strong>{name}</strong>
+        {showName && <strong>{name}</strong>}
         <small>چاپ، خلق، ماندگاری</small>
       </span>
     </Link>

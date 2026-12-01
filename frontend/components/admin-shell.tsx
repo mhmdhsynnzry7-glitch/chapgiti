@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, BookOpen, BookOpenText, ChevronLeft, ExternalLink, History, Images,
+  Activity, BookOpenText, ChevronLeft, ExternalLink, History, Images,
   Layers, LayoutDashboard, LogOut, Menu, MessagesSquare, PanelRightClose,
   PanelRightOpen, Printer, Settings, ShoppingBag, UserRound, Users, X,
 } from "lucide-react";
 import { sessionFetch } from "@/lib/session-client";
 import { NavigationBadge, NotificationBell } from "./notification-center";
+import { BrandSymbol } from "./ui";
 
 const groups = [
   { title: "مرکز مدیریت", items: [{ id: "overview", title: "نمای کلی", icon: LayoutDashboard }] },
@@ -93,7 +94,7 @@ export default function AdminShell({ section, detail, name, children, onError }:
   }
   const sidebar = <>
     <div className="rail-head"><Link href="/admin" className="rail-brand" onClick={() => setMobile(false)} aria-label="چاپ گیتی، نمای کلی">
-      <span className="rail-logo"><BookOpen aria-hidden="true"/></span><span className="rail-wordmark"><strong>چاپ گیتی</strong><small>مرکز مدیریت چاپخانه</small></span>
+      <BrandSymbol /><span className="rail-wordmark"><strong>چاپ گیتی</strong><small>مرکز مدیریت چاپخانه</small></span>
     </Link>{mobile && <button className="rail-close" type="button" onClick={() => setMobile(false)} aria-label="بستن منو"><X/></button>}</div>
     <nav className="admin-nav" aria-label="منوی مدیریت چاپخانه">
       {groups.map(group => <div className="rail-group" key={group.title}>
@@ -118,7 +119,7 @@ export default function AdminShell({ section, detail, name, children, onError }:
         <button type="button" className="sidebar-collapse icon-button" aria-label={collapsed ? "گسترش نوار کناری" : "جمع‌کردن نوار کناری"}
           aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>{collapsed ? <PanelRightOpen/> : <PanelRightClose/>}</button>
         <nav className="admin-crumbs" aria-label="مسیر مدیریت">
-          <Link href="/admin">پنل مدیریت</Link><ChevronLeft aria-hidden="true"/>
+          <Link href="/admin" className="admin-home-link"><BrandSymbol /><span>پنل مدیریت</span></Link><ChevronLeft aria-hidden="true"/>
           {detail ? <><Link href={sectionHref(section)}>{titles[section]}</Link><ChevronLeft aria-hidden="true"/><h1 title={detail}>{detail}</h1></> :
           <h1>{titles[section] ?? "بخش مدیریت"}</h1>}
         </nav>

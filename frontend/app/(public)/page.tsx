@@ -13,6 +13,7 @@ import BannerShowcase from "@/components/banner-showcase";
 import { publicBanners } from "@/lib/banners";
 import { SectionTitle } from "@/components/ui";
 import { faqs } from "@/lib/content";
+import { officialLogo } from "@/lib/brand";
 import { siteSettings, publicServices, origin, indexed } from "@/lib/server";
 export const dynamic = "force-dynamic";
 export async function generateMetadata() {
@@ -34,13 +35,31 @@ export async function generateMetadata() {
 }
 export default async function Home() {
   const [site, banners, services] = await Promise.all([siteSettings(), publicBanners(), publicServices()]);
+  const siteUrl = origin();
+  const organizationId = siteUrl + "/#organization";
+  const logoUrl = new URL(officialLogo.src, siteUrl).href;
   const schema = {
     "@context": "https://schema.org",
-    "@type": "Organization",
-    name: site.brand,
-    url: origin(),
-    ...(site.phone ? { telephone: site.phone } : {}),
-    ...(site.email ? { email: site.email } : {}),
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": organizationId,
+        name: site.brand,
+        url: siteUrl,
+        logo: logoUrl,
+        ...(site.phone ? { telephone: site.phone } : {}),
+        ...(site.email ? { email: site.email } : {}),
+      },
+      {
+        "@type": "WebSite",
+        "@id": siteUrl + "/#website",
+        name: site.brand,
+        url: siteUrl,
+        inLanguage: "fa-IR",
+        image: logoUrl,
+        publisher: { "@id": organizationId },
+      },
+    ],
   };
   return (
     <>

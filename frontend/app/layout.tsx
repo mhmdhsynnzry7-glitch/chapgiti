@@ -9,7 +9,6 @@ export const metadata: Metadata = {
     template: "%s | چاپ گیتی",
   },
   description: "محاسبه هزینه چاپ کتاب و ثبت سفارش آنلاین خدمات چاپ و نشر.",
-  icons: { icon: "/favicon.svg" },
   robots: { index: false, follow: false },
 };
 export default function RootLayout({
