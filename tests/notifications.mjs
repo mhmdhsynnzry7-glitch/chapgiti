@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
+import { frontendEnvironment } from "../scripts/dotnet-runtime.mjs";
+import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 import { notificationTarget, notificationTime } from "../frontend/lib/notifications.ts";
 import { startNotificationPolling } from "../frontend/lib/notification-polling.ts";
 
 let checks = 0;
 const check = (condition, name) => { assert.ok(condition, name); checks++; console.log("PASS " + name); };
+const frontendEnv = frontendEnvironment({ PUSHFA_API_PRIVATE_KEY: "server-fixture", PUSHFA_API_PUBLIC_KEY: "service-fixture",
+  NOTIFICATIONS_PROVIDER_MODE: "Mock", MELIPAYAMAK_PASSWORD: "sms-fixture", SITE_URL: "https://example.invalid" });
+check(Object.keys(frontendEnv).join() === "SITE_URL", "Next.js process receives no provider keys, credentials or delivery switches");
+const sdkWorker = "https://sdk.pushfa.com/dynamic-v2.js?api_public_key=browser-fixture-public";
+const importWorker = url => `importScripts("${url}");`;
+check(workerPublicKey(importWorker(sdkWorker)) === "browser-fixture-public", "root worker selects its own service from the official loader");
+for (const [name, source] of [
+  ["missing", ""], ["HTML", "<html></html>"], ["extra code", importWorker(sdkWorker) + "self.skipWaiting();"],
+  ["different origin", importWorker(sdkWorker.replace("sdk.pushfa.com", "other.invalid"))],
+  ["insecure scheme", importWorker(sdkWorker.replace("https:", "http:"))],
+  ["different path", importWorker(sdkWorker.replace("dynamic-v2.js", "other.js"))],
+  ["duplicate parameter", importWorker(sdkWorker + "&api_public_key=second")],
+  ["private or additional parameters", importWorker(sdkWorker + "&unrelated=value")],
+  ["placeholder", importWorker(sdkWorker.replace("browser-fixture-public", "YOUR_PUBLIC_KEY"))]
+]) check(workerPublicKey(source) === null, "rejects " + name + " service worker");
 const id = "ed8f66aa-24c9-4214-abce-6d9c145bf33a";
 for (const [scope, paths] of [["customer", ["/account/orders/", "/tickets/"]], ["admin", ["/admin/orders/", "/admin/tickets/"]]]) {
   for (const path of paths) check(notificationTarget(path + id, scope) === path + id, scope + " internal entity target is retained");

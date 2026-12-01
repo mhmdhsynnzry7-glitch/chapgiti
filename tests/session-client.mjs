@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ensureSession, sessionFetch, secureAuthenticationOrigin, requireSecureAuthenticationPage } from "../frontend/lib/session-client.ts";
+import { ensureSession, isSigningOut, signOut, sessionFetch, secureAuthenticationOrigin, requireSecureAuthenticationPage } from "../frontend/lib/session-client.ts";
 
 let checks = 0;
 const check = (condition, name) => { assert.ok(condition, name); checks++; console.log("PASS " + name); };
@@ -51,6 +51,25 @@ try {
   check(notificationSignals.length === 2, "rejected business changes do not signal a successful notification event");
   globalThis.fetch = async () => Response.json({}, { status: 401 });
   check(!(await ensureSession()) && !(await ensureSession("administrator")), "revoked credentials fail closed independently");
+  const destinations = [], logoutCalls = [];
+  globalThis.window.location.replace = target => destinations.push(target);
+  const pending = Promise.withResolvers();
+  globalThis.fetch = async url => {
+    logoutCalls.push(url);
+    if (url === "/api/customer/logout") return pending.promise;
+    return Response.json({}, { status: url === "/api/auth/session" ? 200 : 401 });
+  };
+  const logout = signOut("customer");
+  const lateRead = await sessionFetch("/api/customer/notifications/devices");
+  check(lateRead.status === 401 && isSigningOut("customer") && !logoutCalls.includes("/api/customer/session") && !logoutCalls.includes("/api/customer/refresh"), "a late device response cannot renew a deliberately ending customer session");
+  check(await ensureSession("administrator") && !isSigningOut("administrator"), "a pending customer logout leaves the administrator tab context independent");
+  pending.resolve(Response.json({}, { status: 503 }));
+  await assert.rejects(logout);
+  check(!isSigningOut("customer") && destinations.length === 0, "a failed logout keeps the current page and permits another attempt");
+  globalThis.fetch = async () => Response.json({ ok: true });
+  await signOut("customer");
+  await signOut("administrator");
+  check(destinations.join() === "/,/admin/login", "successful independent logouts replace the private document at the intended destinations");
 } finally {
   globalThis.fetch = previousFetch;
   if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;

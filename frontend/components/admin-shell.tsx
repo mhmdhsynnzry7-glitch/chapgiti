@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity, BookOpenText, ChevronLeft, ExternalLink, History, Images,
   Layers, LayoutDashboard, LogOut, Menu, MessagesSquare, PanelRightClose,
   PanelRightOpen, Printer, Settings, ShoppingBag, UserRound, Users, X,
 } from "lucide-react";
-import { sessionFetch } from "@/lib/session-client";
+import { signOut } from "@/lib/session-client";
 import { NavigationBadge, NotificationBell } from "./notification-center";
 import { BrandSymbol } from "./ui";
 
@@ -45,7 +45,6 @@ type Props = {
   onError: (message: string) => void;
 };
 export default function AdminShell({ section, detail, name, children, onError }: Props) {
-  const router = useRouter();
   const search = useSearchParams().toString();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
@@ -76,13 +75,11 @@ export default function AdminShell({ section, detail, name, children, onError }:
     if (signingOut) return;
     setSigningOut(true);
     try {
-      const response = await sessionFetch("/api/auth/logout", { method: "POST" });
-      if (!response.ok) throw Error();
-      setMobile(false);
-      router.replace("/admin/login");
-      router.refresh();
-    } catch { onError("خروج از حساب انجام نشد. دوباره تلاش کنید."); }
-    finally { setSigningOut(false); }
+      await signOut("administrator");
+    } catch {
+      setSigningOut(false);
+      onError("خروج از حساب انجام نشد. دوباره تلاش کنید.");
+    }
   }
   function navLink(item: typeof profile) {
     return <Link key={item.id} href={sectionHref(item.id)} prefetch={false}

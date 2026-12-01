@@ -86,7 +86,11 @@ export async function independentAuthenticationChecks({ browser, base, control, 
     check(adminRenewed.find(c => c.name === "giti_customer_refresh")?.value !== customerRenewed.find(c => c.name === "giti_customer_refresh")?.value &&
       adminRenewed.find(c => c.name === "giti_admin_refresh")?.value === customerRenewed.find(c => c.name === "giti_admin_refresh")?.value,
     "customer expiry renews independently without rotating administrator credentials");
-    await page.evaluate(async () => fetch("/api/customer/logout", { method: "POST" }));
+    await page.evaluate(() => { window.privateCustomerDocument = true; });
+    await page.getByRole("button", { name: "خروج از حساب", exact: true }).click();
+    await page.waitForURL(base + "/");
+    await page.getByRole("link", { name: "ورود", exact: true }).and(page.locator(".customer-header-link")).waitFor();
+    check(await page.evaluate(() => !window.privateCustomerDocument), "customer logout replaces the private document with the signed-out home page");
     check(await status("/api/auth/me") === 200 && await status("/api/customer/me") === 401, "customer logout preserves backend administrator authorization");
     await customerLogin();
     await page.goto(base + "/admin/profile");

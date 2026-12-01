@@ -23,8 +23,15 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
         body["api_public_key"] = options.PublicKey;
         body["api_private_key"] = options.PrivateKey;
         using var response = await http.PostAsJsonAsync("https://pushfa.com/api/webservices/" + endpoint, body, token);
-        var json = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: token);
-        return (response.StatusCode, json as JsonObject);
+        try
+        {
+            var json = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: token);
+            return (response.StatusCode, json as JsonObject);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return (response.StatusCode, null);
+        }
     }
     public async Task<DeliveryResult> Send(DeliveryEnvelope m, CancellationToken token)
     {
@@ -33,7 +40,7 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
         var url = new Uri(origin, m.Path);
         if (!origin.IsBaseOf(url))
             return new(DeliveryOutcome.Failed, ErrorCode: "INVALID_TARGET");
-        var (status, json) = await Post("send-via-subscriber-id", new JsonObject
+        var payload = new JsonObject
         {
             ["subscriber_ids"] = new JsonArray(JsonValue.Create(m.Address)),
             ["title"] = m.Title,
@@ -43,48 +50,85 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
             ["image_url"] = new Uri(origin, "/brand/chap-giti-symbol.png").AbsoluteUri,
             ["get_delivery_status"] = true,
             ["collapse_id"] = m.CollapseId
-        }, token);
-        return Classify(status, json, m.Address, options.ReceiptPointer);
+        };
+        const string endpoint = "send-via-subscriber-id";
+        var (status, json) = await Post(endpoint, payload, token);
+        // Pushfa definitively refuses the entire request if the service lacks this optional feature.
+        if (status == HttpStatusCode.Forbidden && json != null && HasStatusCode(json, -1)
+            && json["errors"] is JsonValue flag && flag.TryGetValue<bool>(out var errors) && errors
+            && json["error_code"]?.ToString() == "COLLAPSE_ID_DISABLED" && json["data"] is (null or JsonArray { Count: 0 } or JsonObject { Count: 0 }))
+        {
+            payload.Remove("collapse_id");
+            (status, json) = await Post(endpoint, payload, token);
+        }
+        return Classify(status, json, m.Address);
     }
 
-    // The web guide documents rejected_recipients, but does not publish a success-receipt
-    // example for this batch endpoint. The operator must pin the verified account response path.
-    internal static DeliveryResult Classify(HttpStatusCode status, JsonObject? json, string subscriber, string? receiptPointer)
+    // The batch response maps each subscriber_id to its own notification_id.
+    internal static DeliveryResult Classify(HttpStatusCode status, JsonObject? json, string subscriber)
     {
-        if (json == null || (int)status >= 500)
-            return new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_RESPONSE_UNKNOWN");
-        var code = json["error_code"]?.ToString();
-        if (json["data"] is JsonObject data && data["rejected_recipients"] is JsonArray rejected)
+        if (json == null || (int)status >= 500 || !Guid.TryParseExact(subscriber, "D", out var target) || target == Guid.Empty)
+            return Unknown();
+
+        var data = json["data"] as JsonObject;
+        var errorCode = json["error_code"] is JsonValue errorValue && errorValue.TryGetValue<string>(out var text) ? text : null;
+        if (status == HttpStatusCode.UnprocessableEntity && HasStatusCode(json, -1) && errorCode == "VALIDATION_ERROR" && json["errors"] is JsonObject { Count: > 0 })
+            return new(DeliveryOutcome.Failed, ErrorCode: "VALIDATION_ERROR");
+        if (json["errors"] is not JsonValue flag || !flag.TryGetValue<bool>(out var errors))
+            return Unknown();
+        if (errors)
         {
-            var match = rejected.OfType<JsonObject>().FirstOrDefault(r => r["recipient"]?.ToString() == subscriber && r["type"]?.ToString() == "subscriber_id");
-            if (match != null)
-                return Rejection(match["error_code"]?.ToString(), true);
-            if (rejected.Count > 0)
-                return new(DeliveryOutcome.Unknown, ErrorCode: "UNMATCHED_RECIPIENT");
-        }
-        if (status == HttpStatusCode.TooManyRequests && json["errors"]?.ToString() == "true")
-            return new(DeliveryOutcome.Retryable, ErrorCode: "PROVIDER_THROTTLED");
-        if (json["errors"]?.ToString() == "true")
-        {
-            var matched = json["data"] is JsonObject detail && detail["recipient"]?.ToString() == subscriber
-                && detail["type"]?.ToString() == "subscriber_id";
-            var inactive = (status, code) is (HttpStatusCode.NotFound, "SUBSCRIBER_NOT_FOUND")
+            if (data?.ContainsKey("recipient") == true && !IsSubscriber(data, target))
+                return Unknown();
+            if (!HasStatusCode(json, -1) || (int)status is >= 300 and < 400)
+                return Unknown();
+            if (data?.ContainsKey("rejected_recipients") == true)
+            {
+                if (data["rejected_recipients"] is not JsonArray rejectedRows || data["recipients"] is not (null or JsonArray))
+                    return Unknown();
+                var failures = Matches(rejectedRows, target);
+                if (failures.Length != 1 || Matches(data["recipients"] as JsonArray, target).Length > 0)
+                    return Unknown();
+                return RecipientRejection(failures[0]);
+            }
+            if (status == HttpStatusCode.TooManyRequests)
+                return new(DeliveryOutcome.Retryable, ErrorCode: "PROVIDER_THROTTLED");
+            if (string.IsNullOrWhiteSpace(errorCode))
+                return Unknown();
+            var inactive = (status, errorCode) is (HttpStatusCode.NotFound, "SUBSCRIBER_NOT_FOUND")
                 or (HttpStatusCode.Gone, "PUSH_TOKEN_EXPIRED")
                 or (HttpStatusCode.UnprocessableEntity, "PUSH_NOT_SUBSCRIBED");
-            return Rejection(code, matched && inactive);
+            return Rejection(errorCode, inactive && data != null && IsSubscriber(data, target));
         }
-        if (status != HttpStatusCode.OK || json["errors"]?.ToString() != "false" || string.IsNullOrEmpty(receiptPointer))
-            return new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_RESPONSE_UNKNOWN");
-        JsonNode? value = json;
-        foreach (var part in receiptPointer.Split('/').Skip(1))
-            value = value switch
-            {
-                JsonObject o => o[part],
-                JsonArray a when int.TryParse(part, out var i) && i >= 0 && i < a.Count => a[i],
-                _ => null
-            };
-        return Guid.TryParseExact(value?.ToString(), "D", out var receipt) ? new(DeliveryOutcome.Accepted, receipt.ToString("D")) : new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_RECEIPT_UNKNOWN");
+
+        if (status != HttpStatusCode.OK || !HasStatusCode(json, 1) || data == null
+            || data["recipients"] is not (null or JsonArray) || data["rejected_recipients"] is not (null or JsonArray))
+            return Unknown();
+        var accepted = Matches(data["recipients"] as JsonArray, target);
+        var rejected = Matches(data["rejected_recipients"] as JsonArray, target);
+        if (accepted.Length == 0 && rejected.Length == 1)
+            return RecipientRejection(rejected[0]);
+        if (accepted.Length != 1 || rejected.Length != 0
+            || !Guid.TryParseExact(accepted[0]["notification_id"]?.ToString(), "D", out var receipt) || receipt == Guid.Empty
+            || data["notification_ids"] is not JsonArray ids || ids.Count(id => Guid.TryParseExact(id?.ToString(), "D", out var value) && value == receipt) != 1)
+            return Unknown();
+        return new(DeliveryOutcome.Accepted, receipt.ToString("D"));
     }
+
+    private static DeliveryResult RecipientRejection(JsonObject row) =>
+        row["error_code"] is JsonValue error && error.TryGetValue<string>(out var code) && !string.IsNullOrWhiteSpace(code)
+            ? Rejection(code, true) : Unknown();
+
+    private static bool HasStatusCode(JsonObject json, int expected) =>
+        json["status_code"] is JsonValue value && value.TryGetValue<int>(out var code) && code == expected;
+
+    private static bool IsSubscriber(JsonObject item, Guid target) =>
+        item["type"]?.ToString() == "subscriber_id" && Guid.TryParseExact(item["recipient"]?.ToString(), "D", out var id) && id == target;
+
+    private static JsonObject[] Matches(JsonArray? items, Guid target) =>
+        items?.OfType<JsonObject>().Where(item => IsSubscriber(item, target)).ToArray() ?? [];
+
+    private static DeliveryResult Unknown() => new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_RESPONSE_UNKNOWN");
     private static DeliveryResult Rejection(string? code, bool exact)
     {
         var safe = code is "SUBSCRIBER_NOT_FOUND" or "PUSH_TOKEN_EXPIRED" or "PUSH_NOT_SUBSCRIBED" or "INVALID_PUSH_TOKEN" or "INSUFFICIENT_BALANCE" or "INVALID_API_KEYS" or "NO_MATCHING_DEVICE" or "FREQUENCY_CAP_REACHED" or "MESSAGE_REJECTED" or "FIREBASE_AUTH_ERROR" or "SEND_FAILED" ? code : "PUSH_REJECTED";
@@ -95,7 +139,7 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
         if (!options.Live || !options.Push || !Guid.TryParseExact(receipt, "D", out _))
             return new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_STATUS_UNKNOWN");
         var (status, json) = await Post("check-notification-status", new JsonObject { ["notification_ids"] = new JsonArray(JsonValue.Create(receipt)) }, token);
-        if (status != HttpStatusCode.OK || json?["errors"]?.ToString() != "false" || json["data"] is not JsonArray { Count: > 0 } groups || groups[0] is not JsonArray rows)
+        if (status != HttpStatusCode.OK || json == null || !HasStatusCode(json, 1) || json["errors"] is not JsonValue flag || !flag.TryGetValue<bool>(out var errors) || errors || json["data"] is not JsonArray { Count: > 0 } groups || groups[0] is not JsonArray rows)
             return new(DeliveryOutcome.Unknown, ErrorCode: "PUSH_STATUS_UNKNOWN");
         var matches = rows.OfType<JsonObject>().Where(r => string.Equals(r["id"]?.ToString(), receipt, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matches.Count != 1)

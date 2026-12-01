@@ -105,11 +105,13 @@ internal sealed class ProviderHandler : HttpMessageHandler
     public HttpMethod? Method {get;private set;}
     public int Requests {get;private set;}
     public Exception? Failure {get;set;}
+    public Queue<(HttpStatusCode Status, string Body)> QueuedResponses { get; } = new();
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)
     {
         Requests++;
         Method=request.Method;Url=request.RequestUri!.AbsoluteUri;Body=await request.Content!.ReadAsStringAsync(cancellationToken);
         if (Failure != null) throw Failure;
-        return new HttpResponseMessage(Status){Content=new StringContent(Response,Encoding.UTF8,"application/json")};
+        var (status, body) = QueuedResponses.TryDequeue(out var queued) ? queued : (Status, Response);
+        return new HttpResponseMessage(status){Content=new StringContent(body,Encoding.UTF8,"application/json")};
     }
 }

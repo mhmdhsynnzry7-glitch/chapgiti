@@ -1,6 +1,7 @@
 import { responseData } from "./api-error";
-import { sessionFetch } from "@/lib/session-client";
+import { isSigningOut, sessionFetch } from "@/lib/session-client";
 export function redirectToCustomerLogin() {
+  if (isSigningOut("customer")) return;
   window.location.replace("/customer?next=" + encodeURIComponent(window.location.pathname + window.location.search + window.location.hash));
 }
 export async function customerApi(path: string, options: RequestInit = {}) {

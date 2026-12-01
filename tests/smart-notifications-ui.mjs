@@ -23,17 +23,46 @@ export async function smartNotificationUi(customer, admin, base, check) {
     if (route.request().method() === "POST") { enrollments++; assert.equal(route.request().postDataJSON().subscriberId,device); }
     return route.fulfill({ json:route.request().method()==="POST"?{id:device}:state });
   });
-  await customer.route("**/pushfa-messaging-sw.js", route => route.fulfill({ contentType:"application/javascript",body:"// binder for isolated UI test" }));
+  let workerMode = "html";
+  await customer.route("**/pushfa-messaging-sw.js", route => {
+    assert.equal(route.request().method(), "GET");
+    if (workerMode === "html") return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+    const key = workerMode === "ready" ? state.publicKey : "different-fixture-service";
+    return route.fulfill({ contentType: "application/javascript", body: `importScripts("https://sdk.pushfa.com/dynamic-v2.js?api_public_key=${key}");` });
+  });
   await customer.exposeFunction("recordFixtureConsent", () => { permissionCalls++; });
   await customer.route("https://sdk.pushfa.com/**", route => {
+    const url = new URL(route.request().url());
+    assert.equal(url.pathname, "/notification-v2.js");
+    assert.equal(url.searchParams.get("api_public_key"), state.publicKey);
+    assert.equal(url.searchParams.get("manual_prompt"), "1");
     loads++;
     return route.fulfill({ headers:{"Access-Control-Allow-Origin":"*"},contentType:"application/javascript",
-      body:`window.Pushfa={requestPermission:async()=>{await window.recordFixtureConsent();return window.fixtureAllowed?"fixture-token":null},getSubscriberId:()=>"${device}"};` });
+      body: `window.Pushfa = {
+        requestPermission: async () => {
+          await window.recordFixtureConsent();
+          if (!window.fixtureAllowed) return null;
+          setTimeout(() => {
+            window.fixtureSubscriber = "${device}";
+            window.dispatchEvent(new CustomEvent("pushfaSubscriberId"));
+          }, 75);
+          return "fixture-token";
+        },
+        getSubscriberId: () => window.fixtureSubscriber || null
+      };` });
   });
   await customer.goto(base+"/account");
   await button(customer,"فعال‌سازی اعلان روی گوشی و مرورگر").click();
   await button(customer,"آماده‌سازی این مرورگر").waitFor();
   check(loads===0 && permissionCalls===0,"opening device preferences requests neither SDK nor permission");
+  await button(customer,"آماده‌سازی این مرورگر").click();
+  await customer.getByText("فایل رسمی اعلان این سرویس هنوز روی سایت نصب نشده است.").waitFor();
+  check(loads === 0 && permissionCalls === 0, "missing worker blocks SDK and browser permission");
+  workerMode = "wrong-service";
+  await button(customer,"آماده‌سازی این مرورگر").click();
+  await customer.getByText("فایل اعلان نصب‌شده با سرویس این سایت مطابقت ندارد.").waitFor();
+  check(loads === 0 && enrollments === 0, "worker for another Pushfa service cannot bind a customer device");
+  workerMode = "ready";
   await button(customer,"آماده‌سازی این مرورگر").click();
   await button(customer,"اجازهٔ دریافت اعلان در این دستگاه").waitFor();
   check(loads===1 && permissionCalls===0,"explicit SDK preparation does not prompt for permission");
@@ -46,7 +75,7 @@ export async function smartNotificationUi(customer, admin, base, check) {
   });
   await button(customer,"اجازهٔ دریافت اعلان در این دستگاه").click();
   await customer.getByText("برای اتصال حساب، اعلان تأیید را روی همین دستگاه باز کنید.").waitFor();
-  check(enrollments===1 && permissionCalls===2,"granted consent sends only the targeted SDK subscriber for server-side proof");
+  check(enrollments===1 && permissionCalls===2,"granted consent waits for the SDK subscriber and sends only that ID for server-side proof");
   const policy={pushEnabled:false,smsEnabled:false,orderEnabled:true,supportEnabled:true,waitMinutes:15,dailyPushLimit:500,dailySmsLimit:30,adminPhone:null,smsEvents:[]};
   await admin.route("**/api/admin/notifications/settings", route=>{
     if(route.request().method()==="PUT") saved=route.request().postDataJSON();

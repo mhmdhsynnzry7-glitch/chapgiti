@@ -1,6 +1,24 @@
 export type SessionContext = "customer" | "administrator";
 const renewals: Record<SessionContext, Promise<boolean> | null> = { customer: null, administrator: null };
 
+// Each independent role may still have outstanding account or notification reads at logout.
+const signingOut = new Set<SessionContext>();
+export function isSigningOut(context: SessionContext) { return signingOut.has(context); }
+
+export async function signOut(context: SessionContext): Promise<void> {
+  if (isSigningOut(context)) return;
+  signingOut.add(context);
+  const admin = context === "administrator";
+  try {
+    const response = await sessionFetch(admin ? "/api/auth/logout" : "/api/customer/logout", { method: "POST" });
+    if (!response.ok) throw new Error("خروج انجام نشد. دوباره تلاش کنید.");
+    window.location.replace(admin ? "/admin/login" : "/");
+  } catch (error) {
+    signingOut.delete(context);
+    throw error;
+  }
+}
+
 export function secureAuthenticationOrigin(origin: string): boolean {
   try {
     const url = new URL(origin);
@@ -15,22 +33,26 @@ export function requireSecureAuthenticationPage() {
 }
 
 async function renew(context: SessionContext): Promise<boolean> {
+  if (isSigningOut(context)) return false;
   const prefix = context === "administrator" ? "/api/auth" : "/api/customer";
   requireSecureAuthenticationPage();
   // Checking after acquiring the cross-tab lock avoids rotating a token another tab just renewed.
   const current = await fetch(prefix + "/session", { cache: "no-store" });
+  if (isSigningOut(context)) return false;
   if (current.ok) return true;
   if (current.status !== 401) return false;
   const response = await fetch(prefix + "/refresh", { method: "POST", cache: "no-store" });
+  if (isSigningOut(context)) return false;
   if (response.ok) return true;
   if (response.status === 409) {
     await new Promise(resolve => setTimeout(resolve, 350));
-    return (await fetch(prefix + "/session", { cache: "no-store" })).ok;
+    return !isSigningOut(context) && (await fetch(prefix + "/session", { cache: "no-store" })).ok;
   }
   return false;
 }
 
 export function ensureSession(context: SessionContext = "customer"): Promise<boolean> {
+  if (isSigningOut(context)) return Promise.resolve(false);
   if (!renewals[context]) {
     const work = () => renew(context).catch(() => false);
     renewals[context] = (async () => {

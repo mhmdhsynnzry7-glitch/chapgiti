@@ -50,17 +50,76 @@ internal static class SmartNotificationScenarios
         env.EnvironmentName = "Production";
         check(!channels.Simulated && !channels.Push, "production cannot select the mock transport");
         config["NOTIFICATIONS_PROVIDER_MODE"] = "Live";
-        check(!channels.Push && (await Send()).Outcome == DeliveryOutcome.Failed && handler.Requests == 0, "unconfirmed targeted receipt contract blocks outgoing HTTP");
-        // A synthetic account contract for this mock only. No path is assumed for a real service.
-        config["PUSHFA_RECEIPT_JSON_POINTER"] = "/data/test_receipts/0";
-        handler.Response = new JsonObject { ["errors"] = false, ["data"] = new JsonObject { ["test_receipts"] = new JsonArray(JsonValue.Create(receipt)) } }.ToJsonString();
+        config["PUSHFA_API_PRIVATE_KEY"] = "";
+        check(!channels.Push && (await Send()).Outcome == DeliveryOutcome.Failed && handler.Requests == 0, "missing backend-only private key blocks live HTTP");
+        config["PUSHFA_API_PRIVATE_KEY"] = "fixture-private";
+        check(channels.Push, "production adapter uses documented contract with both keys and external opt-in");
+        static JsonObject Destination(string id, string notification) => new() { ["recipient"] = id, ["type"] = "subscriber_id", ["notification_id"] = notification };
+        static JsonObject Refusal(string id) => new() { ["recipient"] = id, ["type"] = "subscriber_id", ["error_code"] = "PUSH_TOKEN_EXPIRED" };
+        JsonObject Batch() => new()
+        {
+            ["message"] = "notification queued for send successfully",
+            ["errors"] = false, ["status_code"] = 1,
+            ["data"] = new JsonObject
+            {
+                ["notification_ids"] = new JsonArray(JsonValue.Create(receipt)),
+                ["recipients"] = new JsonArray(Destination(device.ToUpperInvariant(), receipt)),
+                ["rejected_recipients"] = new JsonArray(Refusal(Guid.NewGuid().ToString("D")))
+            }
+        };
+        handler.Response = Batch().ToJsonString();
         var accepted = await Send();
         var body = JsonNode.Parse(handler.Body!)!;
         check(accepted == new DeliveryResult(DeliveryOutcome.Accepted, receipt), "targeted receipt accepted without claiming device delivery");
         check(handler.Method == HttpMethod.Post && handler.Url == "https://pushfa.com/api/webservices/send-via-subscriber-id" && body["subscriber_ids"]!.AsArray().Single()!.ToString() == device && body["image_url"]!.ToString().EndsWith("/brand/chap-giti-symbol.png"), "official targeted endpoint receives one device and official emblem");
+        var before = handler.Requests;
+        handler.QueuedResponses.Enqueue((HttpStatusCode.Forbidden, """{"status_code":-1,"errors":true,"error_code":"COLLAPSE_ID_DISABLED","data":[]}"""));
+        check((await Send()).Outcome == DeliveryOutcome.Accepted && handler.Requests == before + 2 && !JsonNode.Parse(handler.Body!)!.AsObject().ContainsKey("collapse_id"), "a definite unsupported collapse option retries once with the same targeted payload");
+        before = handler.Requests;
+        handler.QueuedResponses.Enqueue((HttpStatusCode.ServiceUnavailable, """{"status_code":-1,"errors":true,"error_code":"COLLAPSE_ID_DISABLED"}"""));
+        check((await Send()).Outcome == DeliveryOutcome.Unknown && handler.Requests == before + 1, "an ambiguous outage never resends even if it mentions collapse");
+        async Task<DeliveryOutcome> EditedBatch(Action<JsonObject> edit)
+        {
+            var batch = Batch();
+            edit(batch);
+            handler.Response = batch.ToJsonString();
+            return (await Send()).Outcome;
+        }
+        check(await EditedBatch(b => b["data"]!["recipients"]![0]!["recipient"] = Guid.NewGuid().ToString("D")) == DeliveryOutcome.Unknown, "receipt for a different subscriber is ignored");
+        check(await EditedBatch(b => b["data"]!["recipients"]![0]!["type"] = "token") == DeliveryOutcome.Unknown, "non-subscriber address is ignored");
+        check(await EditedBatch(b => b["data"]!["notification_ids"]![0] = Guid.NewGuid().ToString("D")) == DeliveryOutcome.Unknown, "contradictory receipt list cannot confirm acceptance");
+        check(await EditedBatch(b => b["data"]!["recipients"]!.AsArray().Add(Destination(device, receipt))) == DeliveryOutcome.Unknown, "ambiguous repeated subscriber receipt stays unknown");
+        check(await EditedBatch(b => b["data"]!["rejected_recipients"]!.AsArray().Add(Refusal(device))) == DeliveryOutcome.Unknown, "contradictory acceptance and rejection stay unknown");
+        check(await EditedBatch(b => b["data"]!["recipients"] = new JsonArray()) == DeliveryOutcome.Unknown, "a receipt ID list without the subscriber mapping is insufficient");
+        check(await EditedBatch(b => b["status_code"] = -1) == DeliveryOutcome.Unknown, "contradictory success status is ignored");
+        check(await EditedBatch(b => b["errors"] = "false") == DeliveryOutcome.Unknown, "string error flags are malformed");
+        handler.Response = """{"status":"success","data":{"notification_id":"unrelated-single-contract"}}""";
+        check((await Send()).Outcome == DeliveryOutcome.Unknown, "single-message envelope cannot confirm a batch request");
+        handler.Response = """{"errors":true,"status_code":-1}""";
+        check((await Send()).Outcome == DeliveryOutcome.Unknown, "incomplete negative response cannot trigger an SMS fallback");
+        handler.Response = "{";
+        check((await Send()).Outcome == DeliveryOutcome.Unknown, "invalid response JSON stays indeterminate");
+        handler.Status = HttpStatusCode.Gone;
+        handler.Response = new JsonObject { ["errors"] = true, ["status_code"] = -1, ["error_code"] = "PUSH_TOKEN_EXPIRED",
+            ["data"] = new JsonObject { ["recipient"] = device, ["type"] = "subscriber_id" } }.ToJsonString();
+        check((await Send()).Outcome == DeliveryOutcome.InvalidDevice, "explicit 410 for the exact subscriber revokes only that device");
+        handler.Response = handler.Response.Replace(device, Guid.NewGuid().ToString("D"));
+        check((await Send()).Outcome == DeliveryOutcome.Unknown, "a direct failure for a different subscriber cannot authorize SMS fallback");
+        handler.Status = HttpStatusCode.UnprocessableEntity;
+        var noneValid = new JsonObject {
+            ["errors"] = true, ["status_code"] = -1, ["error_code"] = "NO_VALID_RECIPIENTS",
+            ["data"] = new JsonObject { ["rejected_recipients"] = new JsonArray(Refusal(device)) }
+        };
+        handler.Response = noneValid.ToJsonString();
+        check((await Send()).Outcome == DeliveryOutcome.InvalidDevice, "all-rejected batch identifies the inactive target from its own failure");
+        handler.Response = handler.Response.Replace(device, Guid.NewGuid().ToString("D"));
+        check((await Send()).Outcome == DeliveryOutcome.Unknown, "all-rejected batch for an unrelated target cannot authorize fallback");
+        handler.Response = """{"status_code":-1,"error_code":"VALIDATION_ERROR","data":[],"errors":{"title":["invalid"]}}""";
+        check((await Send()).Outcome == DeliveryOutcome.Failed, "documented structured validation error cannot invalidate a subscription");
+        handler.Status = HttpStatusCode.OK;
         handler.Response = """{"errors":false,"data":{}}""";
         check((await Send()).Outcome == DeliveryOutcome.Unknown, "HTTP 200 without a verified receipt stays unknown");
-        handler.Response = new JsonObject { ["errors"] = false, ["data"] = new JsonObject { ["rejected_recipients"] = new JsonArray(new JsonObject { ["recipient"] = device, ["type"] = "subscriber_id", ["error_code"] = "PUSH_TOKEN_EXPIRED" }) } }.ToJsonString();
+        handler.Response = new JsonObject { ["errors"] = false, ["status_code"] = 1, ["data"] = new JsonObject { ["rejected_recipients"] = new JsonArray(new JsonObject { ["recipient"] = device, ["type"] = "subscriber_id", ["error_code"] = "PUSH_TOKEN_EXPIRED" }) } }.ToJsonString();
         check((await Send()).Outcome == DeliveryOutcome.InvalidDevice, "matched inactive recipient recognized in a successful HTTP response");
         handler.Response = handler.Response.Replace(device, Guid.NewGuid().ToString());
         check((await Send()).Outcome == DeliveryOutcome.Unknown, "unmatched rejection cannot revoke another device");
@@ -70,11 +129,11 @@ internal static class SmartNotificationScenarios
         handler.Response = """{"data":{}}""";
         check((await Send()).Outcome == DeliveryOutcome.Unknown, "unconfirmed HTTP timeout does not authorize an SMS or retry");
         handler.Status = HttpStatusCode.TooManyRequests;
-        handler.Response = """{"errors":true}""";
+        handler.Response = """{"errors":true,"status_code":-1}""";
         check((await Send()).Outcome == DeliveryOutcome.Retryable, "explicit throttling is eligible for bounded retry");
         handler.Status = HttpStatusCode.OK;
         string StatusRow(string id, string? delivered, string status) => new JsonObject {
-            ["errors"] = false, ["data"] = new JsonArray(new JsonArray(new JsonObject {
+            ["errors"] = false, ["status_code"] = 1, ["data"] = new JsonArray(new JsonArray(new JsonObject {
                 ["id"] = id, ["delivered_at"] = delivered, ["status"] = status, ["is_clicked"] = false, ["failure_code"] = "MESSAGE_REJECTED" })) }.ToJsonString();
         handler.Response = StatusRow(receipt, null, "queued");
         check((await provider.Status(receipt, default)).Outcome == DeliveryOutcome.Accepted, "unclicked queued push is distinct from failure");

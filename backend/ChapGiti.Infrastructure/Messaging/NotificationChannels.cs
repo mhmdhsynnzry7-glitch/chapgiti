@@ -16,8 +16,7 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
     public string? Password => config["Sms:Password"];
     public string? From => config["Sms:From"];
     public string? BodyId => config["Sms:BodyId"];
-    public string? ReceiptPointer => config["PUSHFA_RECEIPT_JSON_POINTER"] is string path && System.Text.RegularExpressions.Regex.IsMatch(path, @"^/data(?:/[a-zA-Z0-9_]+){1,6}$") ? path : null;
-    public bool Push => Simulated || Live && ReceiptPointer != null && !string.IsNullOrWhiteSpace(PublicKey) && !string.IsNullOrWhiteSpace(PrivateKey);
+    public bool Push => Simulated || Live && !string.IsNullOrWhiteSpace(PublicKey) && !string.IsNullOrWhiteSpace(PrivateKey);
     public bool Sms => Simulated || Live && config.GetValue<bool>("Sms:Enabled") && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password) && (!string.IsNullOrWhiteSpace(BodyId) || !string.IsNullOrWhiteSpace(From));
     public decimal? UnitCredit(string channel)
     {

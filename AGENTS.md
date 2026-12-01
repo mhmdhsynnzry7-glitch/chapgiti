@@ -536,7 +536,7 @@ Open this repository as the Codex working directory for automatic discovery: sca
 
 - Device enrollment requires consent and proof received at that device, bound to the current session. Protect customer and administrator recipients independently. Never accept a destination from a business request.
 - Same SQL transaction for inbox and outbox, provider HTTP only after commit. Recheck ownership, read state, order version and session. Unknown or unclicked delivery never authorizes a fallback SMS. No historical replay.
-- Use Mock or Disabled in Development and tests. Only server-authenticated receipts can confirm delivery. Keep account-specific workers and private configuration outside Git. See docs/SMART-NOTIFICATIONS-FA.md for the deployment gates.
+- Use Mock or Disabled in Development and tests. Only server-authenticated receipts can confirm delivery. Keep account-specific workers and private configuration outside Git. Match batch receipts to the exact subscriber in data.recipients before reconciling delivery. Check the installed Development worker with npm run pushfa:check:dev. See docs/SMART-NOTIFICATIONS-FA.md for activation.
 
 ## 20. Approved scoped SignalR delivery — 2026-11-14
 

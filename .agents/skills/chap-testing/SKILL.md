@@ -68,4 +68,4 @@ Follow the current workflow and support rules in root AGENTS.md. Automated tests
 
 - Exercise initial multi-file ticket creation and file replies for both conversation types through independent browser sessions backed by disposable SQL. Compare file bytes, unread state and retry outcomes. Use the isolated OTP transport for registration.
 
-Use recording transports and a disposable SQL instance to exercise device proof, multiple sessions, shared browsers, post-commit delivery, rollback, receipt reconciliation and fallback suppression. Verify manual consent with an intercepted SDK in a real browser. No real Pushfa or informational SMS calls in CI.
+Use recording transports and a disposable SQL instance to exercise device proof, multiple sessions, shared browsers, post-commit delivery, rollback, receipt reconciliation and fallback suppression. Cover mixed batch results, wrong-service workers and delayed subscriber IDs. Verify manual consent with an intercepted SDK in a real browser. No real Pushfa or informational SMS calls in CI.
