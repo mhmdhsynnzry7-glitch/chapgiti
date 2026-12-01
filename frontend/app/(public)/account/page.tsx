@@ -1,4 +1,5 @@
 import { BrandSymbol } from "@/components/ui";
+import NotificationDevices from "@/components/notification-devices";
 import PrintingIdentifier from "@/components/printing-identifier";
 import { NavigationBadge } from "@/components/notification-center";
 import Link from "next/link";
@@ -23,6 +24,7 @@ export default async function Page() {
         <p>{fullName}</p><p dir="ltr" className="account-phone"><PrintingIdentifier value={customer.phone}/></p>
         <Link prefetch={false} className="text-link" href="/customer/profile?next=/account">ویرایش مشخصات ↖</Link>
       </section>
+      <NotificationDevices />
       <CustomerOrders />
     </div>
   </div>;

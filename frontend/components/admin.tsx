@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Download, Save, Search, RefreshCw } from "lucide-react";
 import AdminShell from "./admin-shell";
+import NotificationSettings from "./notification-settings";
 import AdminOverview from "./admin-overview";
 import AdminOrderTable from "./admin-order-table";
 import { DateSort, PageSizeControl } from "./management-table";
@@ -104,6 +105,8 @@ export default function AdminApp({
 
           ) : section === "messages" ? (
             <Messages notify={notify} />
+          ) : section === "notification-settings" ? (
+            <NotificationSettings />
           ) : section === "settings" ? (
             <SettingsPage notify={notify} />
           ) : section === "sms" ? (

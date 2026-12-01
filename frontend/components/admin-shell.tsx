@@ -26,6 +26,7 @@ const groups = [
   ] },
   { title: "تنظیمات", items: [
     { id: "print-settings", title: "تنظیمات چاپ", icon: Printer },
+    { id: "notification-settings", title: "مدیریت اعلان‌ها", icon: MessagesSquare },
     { id: "settings", title: "تنظیمات و تعرفه‌ها", icon: Settings },
   ] },
   { title: "گزارش‌ها", items: [

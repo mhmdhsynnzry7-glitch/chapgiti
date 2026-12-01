@@ -200,3 +200,6 @@ backups/
 /cloudflare-env.d.t/
 /cloudflare-env.d.ts
 /.openai/
+
+# Service-specific worker downloaded from the private Pushfa dashboard.
+/frontend/public/pushfa-messaging-sw.js

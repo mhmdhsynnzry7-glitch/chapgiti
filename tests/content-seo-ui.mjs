@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 async function crawlerPage(page, url) {
-  const response = await page.request.get(url, { headers: { "User-Agent": "Googlebot" } });
-  assert.equal(response.status(), 200);
-  return page.evaluate(html => {
+  // Next.js streams metadata for Googlebot. HTML-limited link previews need the same tags in the initial head.
+  const [google, preview] = await Promise.all(["Googlebot", "Twitterbot/1.0"].map(agent =>
+    page.request.get(url, { headers: { "User-Agent": agent, Cookie: "" } })));
+  assert.equal(google.status(), 200);
+  assert.equal(preview.status(), 200);
+  const parse = async (response, headOnly) => page.evaluate(({ html, headOnly }) => {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const content = selector => doc.head.querySelector(selector)?.getAttribute("content");
+    const metadata = headOnly ? doc.head : doc;
+    const content = selector => metadata.querySelector(selector)?.getAttribute("content");
     const nodes = [...doc.querySelectorAll('script[type="application/ld+json"]')].flatMap(script => {
       const data = JSON.parse(script.textContent);
       return data["@graph"] || [data];
@@ -14,12 +18,16 @@ async function crawlerPage(page, url) {
     const crumbs = [...doc.querySelectorAll('nav[aria-label="مسیر صفحه"] a,nav[aria-label="مسیر صفحه"] [aria-current="page"]')]
       .map(el => ({ name: el.textContent.trim(), href: el.getAttribute("href") }));
     return {
-      title: doc.title, heading: doc.querySelector("h1")?.textContent,
+      title: headOnly ? doc.head.querySelector("title")?.textContent : doc.title, heading: doc.querySelector("h1")?.textContent,
       description: content('meta[name="description"]'), ogTitle: content('meta[property="og:title"]'),
       ogDescription: content('meta[property="og:description"]'), ogImage: content('meta[property="og:image"]'),
-      canonical: doc.head.querySelector("link[rel=canonical]")?.getAttribute("href"), crumbs, nodes,
+      canonical: metadata.querySelector("link[rel=canonical]")?.getAttribute("href"), crumbs, nodes,
     };
-  }, await response.text());
+  }, { html: await response.text(), headOnly });
+  const [streamed, inHead] = await Promise.all([parse(google, false), parse(preview, true)]);
+  for (const key of ["title", "description", "ogTitle", "ogDescription", "ogImage", "canonical"])
+    assert.equal(streamed[key], inHead[key], "Googlebot and HTML-limited preview agree on " + key);
+  return inHead;
 }
 
 async function editSeo(page, base, resource, id, fields) {

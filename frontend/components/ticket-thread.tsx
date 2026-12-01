@@ -71,7 +71,7 @@ export default function TicketThread({
       (m) => m.actor === (admin ? "customer" : "admin") && !m.read_at,
     );
     const latest = incoming.at(-1);
-    if (!next.readOnly && latest && document.visibilityState === "visible") {
+    if (!next.readOnly && latest && document.visibilityState === "visible" && document.hasFocus()) {
       await request("/read", {
         method: "POST",
         body: JSON.stringify({ throughId: latest.id }),

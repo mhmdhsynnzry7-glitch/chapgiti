@@ -67,3 +67,5 @@ Follow the current workflow and support rules in root AGENTS.md. Automated tests
 - Use isolated identities for two-browser term revisions, lost responses and stale approvals. Compare persisted file metadata and bytes on replay and rollback. Exercise the actual public magazine pages after authorized Development publication.
 
 - Exercise initial multi-file ticket creation and file replies for both conversation types through independent browser sessions backed by disposable SQL. Compare file bytes, unread state and retry outcomes. Use the isolated OTP transport for registration.
+
+Use recording transports and a disposable SQL instance to exercise device proof, multiple sessions, shared browsers, post-commit delivery, rollback, receipt reconciliation and fallback suppression. Verify manual consent with an intercepted SDK in a real browser. No real Pushfa or informational SMS calls in CI.

@@ -51,7 +51,7 @@ New requests use OrderQuoteService and Domain quote/transition rules. Never set 
 
 ## Notification acceptance
 
-Publish channel-independent business notifications inside that same UoW, only after meaningful validated changes. Keep recipient-scoped customer/admin APIs, immutable administrator keys, safe template text/targets, idempotent read states and repository deduplication. Notification failure must roll back a schema-enabled business transaction. Preserve explicit pre-migration availability and do not add push/SMS transports.
+Publish channel-independent business notifications inside that same UoW, only after meaningful validated changes. Keep recipient-scoped customer/admin APIs, immutable administrator keys, safe template text/targets, idempotent read states and repository deduplication. Notification failure must roll back a schema-enabled business transaction. Preserve explicit pre-migration availability. Append scoped device/SMS work in the same SQL transaction and call providers only from the background worker after commit. Follow docs/SMART-NOTIFICATIONS-FA.md for receipt, timeout and verified-destination rules.
 
 ## Current correction and attention policy
 

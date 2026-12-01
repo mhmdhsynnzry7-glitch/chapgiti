@@ -1,3 +1,4 @@
+import { smartNotificationUi } from "./smart-notifications-ui.mjs";
 import { submitPrintRequest } from "./pdf-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -193,6 +194,7 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await customer.goto(base + "/customer?change=1&next=/account"); await customer.locator("input[name=phone]").fill(customerPhone); await customer.locator("input[name=password]").fill(password);
     await customer.locator("form").getByRole("button", { name: "ورود", exact: true }).click(); await customer.waitForURL("**/account"); await ready(customer);
     check(await center(customer).locator(".notification-item.is-unread").count() === 0, "persistent read states remain after logout and a new customer login");
+    await smartNotificationUi(customer, admin, base, check);
     check(errors.length === 0, "notification browser journeys have no runtime JavaScript errors");
   } finally {
     await admin.setViewportSize({ width: 1440, height: 1000 });
