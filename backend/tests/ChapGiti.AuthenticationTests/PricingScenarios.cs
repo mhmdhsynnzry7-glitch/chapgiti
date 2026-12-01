@@ -27,7 +27,7 @@ internal static class PricingScenarios
         {
             var spec=pricing.Validate(Spec(value));
             var quote=pricing.Quote(spec,root["rates"]!);
-            check(Input.Number(spec,"pages",4,2000)==120&&Input.Numeric(quote["total"])==3792000,
+            check(Input.Number(spec,"pages",4,2000)==120&&Input.Numeric(quote["total"])==3_672_000,
                 "equivalent typed/serialized/numeric-string page counts retain the same authoritative price: "+value);
         }
         foreach(var n in new[]{4,2000})check(Input.Number(pricing.Validate(Spec(JsonValue.Create(n))),"pages",4,2000)==n,"inclusive page-count boundary "+n);
@@ -40,6 +40,25 @@ internal static class PricingScenarios
         detailed["details"]=JsonNode.Parse("""{"width":14.5,"height":21.5,"printType":"bw-text","sides":"double","bwPages":"١٢٠","colorPages":"۰","bwPaper":"white70","colorPaper":"white70","printOnly":false,"bindingStyle":"hot-glue","coverPrint":"front","coverPaper":"coated250","coating":"gloss","orientation":"portrait","readingDirection":"rtl","extras":[]}""");
         var normalized=pricing.Validate(detailed);
         check(Input.Number(normalized["details"]!.AsObject(),"bwPages",0,2000)==120,"detailed Persian/Arabic page counts are normalized before consistency checks");
+        var activeRates = root["rates"]!.DeepClone().AsObject();
+        activeRates.Remove("setup");
+        var highLegacyRate = activeRates.DeepClone().AsObject();
+        highLegacyRate["setup"] = 9_999_999;
+        foreach (var (code, dimensions) in root["options"]!["bookSizes"]!.AsObject())
+        {
+            var selection = normalized.DeepClone().AsObject();
+            selection["size"] = code;
+            selection["details"]!["width"] = dimensions!["width"]!.DeepClone();
+            selection["details"]!["height"] = dimensions["height"]!.DeepClone();
+            var valid = pricing.Validate(selection);
+            var expected = pricing.Quote(valid, activeRates);
+            var actual = pricing.Quote(valid, highLegacyRate);
+            var perCopy = new[] { "print", "binding", "cover", "extras" }.Sum(key => Input.Numeric(actual[key]));
+            check(JsonNode.DeepEquals(actual,expected) && !actual.ContainsKey("setup") &&
+                Input.Numeric(actual["unitBeforeDiscount"]) == perCopy && Input.Numeric(actual["subtotal"]) == perCopy * 100 &&
+                Input.Numeric(actual["total"]) == Input.Numeric(actual["subtotal"]) - Input.Numeric(actual["discountAmount"]),
+                "legacy, absent and current rates produce the same setup-free breakdown for " + code);
+        }
         detailed["details"]!["colorPages"]=1;
         try{pricing.Validate(detailed);throw new InvalidOperationException("Mismatched page sum accepted.");}
         catch(RuleViolation){check(true,"page-sum consistency remains enforced");}

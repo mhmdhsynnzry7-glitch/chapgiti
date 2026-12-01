@@ -10,7 +10,6 @@ const groups = [
   ["چاپ متن", [["bw","چاپ هر صفحه سیاه و سفید"],["color","چاپ هر صفحه رنگی"]]],
   ["کاغذ متن", [["cream","افزایش قیمت کاغذ کرم، هر صفحه"],["coated","افزایش قیمت گلاسه، هر صفحه"]]],
   ["جلد و صحافی", [["coverPaper","کاغذ جلد گلاسه ۲۵۰ گرم، هر جلد"],["coverPrint","چاپ جلد چهار رنگ یک‌رو، هر جلد"],["soft","صحافی شومیز، هر جلد"],["hard","جلد سخت، هر جلد"],["spiral","صحافی فنری، هر جلد"],["lamination","سلفون جلد، هر جلد"]]],
-  ["آماده‌سازی", [["setup","هزینه ثابت آماده‌سازی هر سفارش"]]],
 ] as const;
 type Revision = { version: number; updatedAt: string | null; rates: Record<string, number> | null; isProposed: boolean };
 const keys = groups.flatMap(([, fields]) => fields.map(([key]) => key));

@@ -177,13 +177,12 @@ public sealed class PrintPricing(PrintCatalog catalog)
         }
         policy ??= QuantityDiscount.Standard;
         var copies = checked((long)quantity);
-        var subtotal = checked((long)(print + binding + cover + extras) * copies);
-        var setup = checked((long)R("setup"));
+        var unitBeforeDiscount = checked((long)(print + binding + cover + extras));
+        var subtotal = checked(unitBeforeDiscount * copies);
         var discountPercent = policy.PercentFor(copies);
-        var gross = checked(subtotal + setup);
-        if (gross > 9_007_199_254_740_991L) throw new RuleViolation("مبلغ برآورد خارج از محدودهٔ قابل نمایش است.");
+        if (subtotal > 9_007_199_254_740_991L) throw new RuleViolation("مبلغ برآورد خارج از محدودهٔ قابل نمایش است.");
         var discountAmount = policy.Savings(subtotal, copies);
-        var total = gross - discountAmount;
+        var total = subtotal - discountAmount;
         return JsonSerializer.SerializeToNode(new
         {
             print,
@@ -191,10 +190,9 @@ public sealed class PrintPricing(PrintCatalog catalog)
             cover,
             extras,
             finishing,
-            setup,
             subtotal,
             discountPercent,
-            unitBeforeDiscount = (gross + copies - 1) / copies,
+            unitBeforeDiscount,
             discountAmount,
             total,
             unit = (total + copies - 1) / copies,

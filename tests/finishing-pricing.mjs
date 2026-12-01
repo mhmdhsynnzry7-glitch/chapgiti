@@ -13,7 +13,7 @@ const bookUrl = moduleUrl("frontend/lib/book-pricing.ts", { "./book-options": op
 const defaultRates=JSON.parse(readFileSync(new URL("../scripts/legacy-print-rates.json",import.meta.url),"utf8"));
 const { defaultSpec, quote } = await import(moduleUrl("frontend/lib/pricing.ts", { "./persian-digits":moduleUrl("frontend/lib/persian-digits.ts"),  "./book-options": optionsUrl, "./book-pricing": bookUrl }));
 const { detailsFromSpec, withBookDetails, quantitySavings } = await import(bookUrl);
-const { finishingServices } = await import(optionsUrl);
+const { finishingServices, bookSizes } = await import(optionsUrl);
 const { finishingUnavailable } = await import(moduleUrl("frontend/lib/finishing-compatibility.ts", { "./book-options": optionsUrl }));
 let checks = 0;
 function check(condition, name) { assert.ok(condition, name); checks++; }
@@ -33,8 +33,23 @@ for (const [key, service] of Object.entries(finishingServices)) {
   check(scaled.finishing[0].unit === Math.ceil(defaultRates[key]), key + " keeps the same per-copy rate across cuts");
 }
 check(quantitySavings(100, 29) === 29, "integer toman discount agrees with the backend at a binary rounding boundary");
-for (const [size, extra, expected] of [["vaziri",27,3423000],["a4",49,3621000]]) {
+for (const [size, extra, expected] of [["vaziri",27,3_303_000],["a4",49,3_501_000]]) {
   const calculated=quote({...defaultSpec,size,pages:120,quantity:100},{...defaultRates,bw:defaultRates.bw+extra},25);
-  check(calculated.total===expected && calculated.setup===120000, "same separate cut revision, subtotal discount and one setup as the backend: "+size);
+  check(calculated.total===expected && !Object.hasOwn(calculated,"setup"), "same separate cut revision and setup-free discounted total as the backend: "+size);
+}
+const { setup: legacySetup, ...activeRates } = defaultRates;
+assert.ok(legacySetup > 0);
+for (const size of Object.keys(bookSizes)) {
+  const spec = { ...defaultSpec, size };
+  const full = withBookDetails(spec, { ...detailsFromSpec(spec), coating: "matte", extras: ["shrink"] });
+  for (const input of [spec, full]) {
+    const current = quote(input, activeRates, 10);
+    assert.deepEqual(quote(input, { ...activeRates, setup: 9_999_999 }, 10), current);
+    const perCopy = current.print + current.cover + current.binding + current.extras;
+    check(!Object.hasOwn(current, "setup") && current.unitBeforeDiscount === perCopy &&
+      current.subtotal === perCopy * input.quantity && current.discountAmount === Math.floor(current.subtotal / 10) &&
+      current.total === current.subtotal - current.discountAmount && current.unit === Math.ceil(current.total / input.quantity),
+      "setup does not affect the price or itemization for " + size + (input.details ? " with details" : " with basic specification"));
+  }
 }
 console.log(`${checks} finishing compatibility and frontend pricing checks passed.`);

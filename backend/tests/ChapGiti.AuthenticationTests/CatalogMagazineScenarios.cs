@@ -34,11 +34,11 @@ internal static class CatalogMagazineScenarios
         var spec=new{pages=120,quantity=100,size="raghi",paper="white",color="bw",binding="soft"};
         await Send("POST","quote",spec,401);
         await Send("POST","customer/login",new{phone=AuthFixture.Phone,password=AuthFixture.Password});
-        var quote=await Send("POST","quote",spec);check(quote["total"]!.GetValue<long>()==3792000,"default authoritative price includes the current nonstacking quantity discount");
+        var quote=await Send("POST","quote",spec);check(quote["total"]!.GetValue<long>()==3_672_000,"default authoritative price includes the current nonstacking quantity discount");
         await Send("PUT","admin/quantity-discount",new {active=true,threshold=50,percentage=101},400);
         await Send("PUT","admin/quantity-discount",new {active=true,threshold=50,percentage=25});
         var adjusted = await Send("POST","quote",spec);
-        check(adjusted["discountPercent"]!.GetValue<int>()==25 && quote["total"]!.GetValue<long>()==3792000,"later policy changes do not rewrite a previous estimate");
+        check(adjusted["discountPercent"]!.GetValue<int>()==25 && quote["total"]!.GetValue<long>()==3_672_000,"later policy changes do not rewrite a previous estimate");
         var removable = added.DeepClone().AsObject(); removable["code"]="temporary-option";
         var removalId=(await Send("POST","admin/print-catalog",removable,201))["id"]!.ToString();
         var syntheticId=Guid.NewGuid().ToString();
@@ -65,13 +65,26 @@ internal static class CatalogMagazineScenarios
         var raghi=host.Data.CatalogItems.Values.Single(i=>i.Kind=="bookSizes" && i.Code=="raghi");
         var original=await Send("GET","admin/print-tariffs/"+raghi.Id);
         var prices=original["rates"]!.DeepClone().AsObject();
+        var legacySetup = prices["setup"]!.GetValue<long>();
+        prices.Remove("setup");
+        var unchanged=await Send("PUT","admin/print-tariffs/"+raghi.Id,new{version=1,rates=prices});
+        check(unchanged["version"]!.GetValue<int>()==1 && unchanged["rates"]!["setup"]!.GetValue<long>()==legacySetup,
+            "saving the ten unchanged rates preserves the legacy setup amount without creating a revision");
+        var oldEditor=prices.DeepClone().AsObject();
+        oldEditor["setup"]=legacySetup+500;
+        unchanged=await Send("PUT","admin/print-tariffs/"+raghi.Id,new{version=1,rates=oldEditor});
+        check(unchanged["version"]!.GetValue<int>()==1 && unchanged["rates"]!["setup"]!.GetValue<long>()==legacySetup,
+            "legacy client cannot change an archived setup rate");
+
         prices["bw"]=prices["bw"]!.GetValue<int>()+17;
         await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=2,rates=prices});
         await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=0,rates=prices},409,"TARIFF_CONFLICT");
         var newer=await Send("POST","quote",newCutSpec);
         check(newer["total"]!.GetValue<long>()>adjusted["total"]!.GetValue<long>() && newer["tariffVersion"]!.GetValue<int>()==3,"selected cut uses its own explicit version regardless of catalog size factor");
         prices["bw"]=-1;await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=1,rates=prices},400);
-        prices.Remove("setup");await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=1,rates=prices},400);
+        prices.Remove("bw");await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=3,rates=prices},400);
+        var unknown=original["rates"]!.DeepClone().AsObject();unknown["unknown"]=1;
+        await Send("PUT","admin/print-tariffs/"+emptyCut,new{version=3,rates=unknown},400);
         foreach(var (code,increase) in new[]{("vaziri",27),("a4",49)})
         {
             var selected=host.Data.CatalogItems.Values.Single(x=>x.Kind=="bookSizes" && x.Code==code);
@@ -80,7 +93,7 @@ internal static class CatalogMagazineScenarios
             localRates["bw"]=original["rates"]!["bw"]!.GetValue<int>()+increase;
             await Send("PUT","admin/print-tariffs/"+selected.Id,new{version=1,rates=localRates});
             var comparison=await Send("POST","quote",spec with {size=code});
-            Console.WriteLine($"CUT ESTIMATE {code} copies={spec.quantity} pages={spec.pages} total={comparison["total"]} setup={comparison["setup"]} discount={comparison["discountAmount"]}");
+            check(comparison["total"]!.GetValue<long>()==comparison["subtotal"]!.GetValue<long>()-comparison["discountAmount"]!.GetValue<long>() && !comparison.AsObject().ContainsKey("setup"),"cut estimate charges only discounted components for "+code);
             check(comparison["subtotal"]!.GetValue<long>()-adjusted["subtotal"]!.GetValue<long>()==increase*spec.pages*spec.quantity,"exact per-cut unit for "+code+" without a second size multiplier");
         }
         var valid=host.Data.CatalogItems.Values.First(i=>i.Kind=="bookSizes");var metadata=valid.Metadata.DeepClone().AsObject();metadata["width"]=20;

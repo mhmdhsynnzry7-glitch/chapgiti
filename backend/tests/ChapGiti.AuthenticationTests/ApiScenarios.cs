@@ -113,7 +113,7 @@ internal static class ApiScenarios
 
             var spec=new JsonObject {["pages"]="۱۲۰",["quantity"]="١٠٠",["size"]="raghi",["paper"]="white",["color"]="bw",["binding"]="soft"};
             var quote=await Expect("POST","/api/quote",spec);
-            check(quote!["total"]!.GetValue<long>()==3792000,"HTTP calculator normalizes Persian/Arabic strings without changing tariffs");
+            check(quote!["total"]!.GetValue<long>()==3_672_000,"HTTP calculator normalizes Persian/Arabic strings without changing tariffs");
             foreach(var value in new JsonNode?[]{null,JsonValue.Create(""),JsonValue.Create(3),JsonValue.Create(2001),JsonValue.Create(4.5),JsonValue.Create(true)})
             {
                 var invalid=(JsonObject)spec.DeepClone();invalid["pages"]=value;

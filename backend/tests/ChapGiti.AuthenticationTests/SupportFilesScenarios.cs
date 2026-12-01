@@ -71,11 +71,13 @@ internal static class SupportFilesScenarios
             await tariffs.Append(prior with {Version=prior.Version+1,IsProposed=true});
             using var client=new HttpClient{BaseAddress=new Uri(isolated.Origin)};client.DefaultRequestHeaders.Add("Origin",isolated.Origin);
             (await client.PostAsJsonAsync("/api/customer/login",new{phone=AuthFixture.Phone,password=AuthFixture.Password})).EnsureSuccessStatusCode();
-            using var send=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(new{idempotencyKey=Guid.NewGuid(),title="جزوهٔ بدون تعرفهٔ معتبر",service="booklet-printing",spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}}));
+            using var send=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(new{idempotencyKey=Guid.NewGuid(),title="جزوهٔ بدون تعرفهٔ معتبر",service="booklet-printing",spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft",priceBreakdown=new{setup=120000,total=120000}}}));
             var receipt=await send.Content.ReadFromJsonAsync<JsonObject>();
             check((int)send.StatusCode==201 && receipt!.ContainsKey("estimate") && receipt["estimate"]==null,"booklet with an unapproved cut tariff can request a manual quotation without a fabricated price");
             var view=await client.GetFromJsonAsync<JsonObject>("/api/customer/orders/"+receipt!["id"]);
             check(view!["order"]!["estimate"]==null && view["specification"]!["manualEstimate"]!.GetValue<bool>(),"manual price persists without displaying a zero estimate");
+            var storedSpec=JsonNode.Parse(isolated.Data.Orders[receipt["id"]!.ToString()]["spec"]!.ToString()!)!.AsObject();
+            check(!storedSpec.ContainsKey("priceBreakdown"),"manual booklet intake never stores a client-supplied historical estimate");
             var key=Guid.NewGuid();
             var payload=new {idempotencyKey=key,title="درخواست تک‌فایلی نشر",service="publishing",spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}};
             await tariffs.Append(prior with {Version=prior.Version+2});

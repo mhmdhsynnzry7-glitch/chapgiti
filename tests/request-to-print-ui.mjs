@@ -79,6 +79,11 @@ export async function requestToPrintChecks({browser,page,base,check,control,cust
     check((await customer.locator('main').innerText()).includes('تا تأیید شما چاپ شروع نمی‌شود'),'UAT-03 confirmation explicitly submits for review without promising production');
     await page.goto(base+'/admin/orders/'+id);await page.getByLabel('مبلغ پیشنهادی (تومان)',{exact:true}).waitFor();
     const opened=await api(page,'GET','admin/orders/'+id);
+    await page.getByRole("tab",{name:"مشخصات",exact:true}).click();
+    const breakdown=page.locator(".admin-cost-breakdown");
+    await breakdown.getByText("برآورد کل",{exact:true}).waitFor();
+    check(await breakdown.getByText("آماده‌سازی",{exact:true}).count()===0 && opened.body.order.spec.priceBreakdown.total===estimate.total,
+      "new order persists the calculator amount and displays no setup row in its recorded admin breakdown");
     check(opened.body.order.status==='review'&&opened.body.events.filter(e=>e.status==='review').length===1,'UAT-04 explicit admin opening reviews once');
     
     await send();

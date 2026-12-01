@@ -74,7 +74,7 @@ internal static class CustomerExperienceApiScenarios
                 ["phone"] = mobile, ["customer"] = "Test Customer", ["email"] = "", ["service"] = "book-printing",
                 ["status"] = states[n % states.Length], ["estimate"] = 123456L, ["final_price"] = 246800L,
                 ["created_at"] = created, ["updated_at"] = created, ["version"] = 1,
-                ["spec"] = "{\"priceBreakdown\":{\"print\":123,\"binding\":456,\"total\":123456}}", ["admin_notes"] = "internal-only"
+                ["spec"] = "{\"priceBreakdown\":{\"print\":123,\"binding\":456,\"setup\":3500,\"total\":123456}}", ["admin_notes"] = "internal-only"
             };
             host.Data.Events.Add(new() { ["id"] = Guid.NewGuid().ToString(), ["order_id"] = id, ["status"] = states[n % states.Length], ["note"] = "Public status note", ["created_at"] = created });
             return id;
@@ -118,7 +118,7 @@ internal static class CustomerExperienceApiScenarios
         check(JsonNode.DeepEquals(overview["recent"], recentList["orders"]),
             "dashboard recent orders preserve service, manual estimates, status and recipient-specific attention");
         var adminDetail = await Request("GET", "admin/orders/" + ids[0]);
-        check(adminDetail["order"]!["spec"]!["priceBreakdown"] != null && host.Data.Orders[ids[0]]["spec"]!.ToString() == historical,
+        check(adminDetail["order"]!["spec"]!["priceBreakdown"]!["setup"]!.GetValue<int>() == 3500 && adminDetail["order"]!["final_price"]!.GetValue<long>() == 246800 && host.Data.Orders[ids[0]]["spec"]!.ToString() == historical,
             "administrators keep access to stored historical calculation details without rewriting them");
         await Request("GET", "customer/orders/" + ids[0], expected: 404);
         check(true, "independently authenticated administrators retain access while customer order routes enforce customer ownership");

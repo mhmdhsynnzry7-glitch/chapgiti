@@ -172,13 +172,14 @@ internal static partial class EfActivationAcceptance
                     }
                     var cutPath = "admin/print-tariffs/" + option["id"];
                     var unset = await checks.Request(admin, "GET", cutPath);
-                    checks.Check(unset["version"]!.GetValue<int>() == 1 && unset["isProposed"]!.GetValue<bool>() && unset["rates"]!.AsObject().Count == 11,
-                        "fresh and upgraded fixed cuts receive complete unapproved proposals");
+                    checks.Check(unset["version"]!.GetValue<int>() == 1 && unset["isProposed"]!.GetValue<bool>() && unset["rates"]!.AsObject().Count == 11 && unset["rates"]!["setup"] != null,
+                        "historical SQL migration seeds the complete original proposal, including its legacy setup rate");
                     var sampleRates = ChapGiti.Domain.Printing.CutTariff.Keys.ToDictionary(key => key, _ => 10);
                     await checks.Request(admin, "PUT", cutPath, new { version = 1, approveProposal = true, rates = sampleRates });
                     var stored = await checks.Request(admin, "GET", cutPath);
                     var otherCut = await checks.Request(admin, "GET", "admin/print-tariffs/" + nextDefault["id"]);
-                    checks.Check(stored["version"]!.GetValue<int>() == 2 && stored["rates"]!["setup"]!.GetValue<int>() == 10 &&
+                    checks.Check(stored["version"]!.GetValue<int>() == 2 && stored["rates"]!["bw"]!.GetValue<int>() == 10 &&
+                        JsonNode.DeepEquals(stored["rates"]!["setup"],unset["rates"]!["setup"]) &&
                         otherCut["version"]!.GetValue<int>() == 1 && otherCut["isProposed"]!.GetValue<bool>(), "an explicit test rate revision persists only for the selected cut");
                     await checks.Request(admin, "PUT", cutPath, new { version = 0, rates = sampleRates }, 409);
                     var invalid = option.DeepClone().AsObject();

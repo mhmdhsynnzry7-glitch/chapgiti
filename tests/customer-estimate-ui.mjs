@@ -7,6 +7,8 @@ export async function checkQuoteSummary(page, quote, check) {
   const cut = await page.getByLabel("قطع کتاب", { exact: true }).innerText();
   const quantity = Number((await page.getByLabel("تعداد جلد (تیراژ)", { exact: true }).inputValue()).replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-1776)));
   assert.equal(await summary.getByText("خدمات تکمیلی هر جلد").count(),0);
+  check(!Object.hasOwn(quote,"setup") && quote.total === quote.subtotal - quote.discountAmount &&
+    quote.unitBeforeDiscount * quantity === quote.subtotal, "customer estimate excludes setup from both unit prices and the order total");
   const expected = [
     ["قطع کتاب", cut.trim()],
     ["تیراژ", quantity.toLocaleString("fa-IR") + " جلد"],

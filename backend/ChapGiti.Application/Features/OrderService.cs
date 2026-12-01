@@ -103,7 +103,12 @@ public sealed class OrderService(
             saved["catalogSnapshot"] = await catalog.Snapshot(spec);
             saved["customerNotes"] = notes;
             if (quote != null) saved["priceBreakdown"] = quote.DeepClone();
-            else { saved["manualEstimate"] = true; manualEstimate = true; }
+            else
+            {
+                saved.Remove("priceBreakdown");
+                saved["manualEstimate"] = true;
+                manualEstimate = true;
+            }
             saved["deliveryAddress"] = address;
             saved["requestRevision"] = 1;
             saved["requiresPdf"] = true; // Final production still requires a reviewed PDF.

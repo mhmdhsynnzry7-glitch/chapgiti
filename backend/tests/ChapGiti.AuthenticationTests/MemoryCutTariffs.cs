@@ -14,6 +14,7 @@ internal sealed class MemoryCutTariffs : ICutTariffRepository
         foreach (var cut in data.CatalogItems.Values.Where(i => i.Kind == "bookSizes"))
         {
             var rates = new JsonObject(CutTariff.Keys.Select(k => KeyValuePair.Create(k,fixture[k]?.DeepClone())));
+            rates[CutTariff.LegacySetup] = fixture[CutTariff.LegacySetup]?.DeepClone();
             revisions[(cut.Id,1)] = new(cut.Id,1,"2026-01-01T00:00:00Z",rates);
         }
     }

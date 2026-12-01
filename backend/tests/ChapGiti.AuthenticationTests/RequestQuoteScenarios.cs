@@ -35,6 +35,14 @@ internal static class RequestQuoteScenarios
         object Decision(string id,string quote,string? key=null,string reason="")=>new{idempotencyKey=key??Guid.NewGuid().ToString(),expectedVersion=Version(id),quoteId=quote,quoteVersion=data.QuoteRows[quote].Num("version"),reason};
         var id=await Create();await Req(admin,"GET","admin/orders/"+id);
         var initialEstimate=data.Orders[id].Num("estimate");var snapshot=data.Orders[id].Str("spec");
+        var bookBreakdown = JsonNode.Parse(snapshot)!["priceBreakdown"]!.AsObject();
+        check(initialEstimate==40_800 && bookBreakdown["total"]!.GetValue<long>()==initialEstimate &&
+            !bookBreakdown.ContainsKey("setup") && !bookBreakdown["tariffSnapshot"]!["rates"]!.AsObject().ContainsKey("setup"),
+            "new book order stores the actual components and total without legacy setup");
+        var booklet=await Req(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid(),title="Priced booklet",service="booklet-printing",spec},201);
+        var bookletRow=data.Orders[booklet["id"]!.ToString()];
+        check(bookletRow.Num("estimate")==initialEstimate && JsonNode.DeepEquals(JsonNode.Parse(bookletRow.Str("spec"))!["priceBreakdown"],bookBreakdown),
+            "booklet and book persist the same setup-free breakdown for identical approved specifications");
         var cut=data.CatalogItems.Values.Single(x=>x.Code=="raghi" && x.Kind=="bookSizes");
         var published=(await Req(admin,"GET","admin/print-tariffs/"+cut.Id))["rates"]!.DeepClone().AsObject();
         published["bw"]=published["bw"]!.GetValue<int>()+22;

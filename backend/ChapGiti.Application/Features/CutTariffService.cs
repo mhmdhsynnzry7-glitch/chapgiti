@@ -33,6 +33,9 @@ public sealed class CutTariffService(ICutTariffRepository tariffs, IPrintCatalog
             if ((current?.Version ?? 0) != expected) throw new UseCaseException(ErrorKind.Conflict,"تعرفه در نشست دیگری تغییر کرده است. نسخهٔ تازه را دریافت کنید.",code:"TARIFF_CONFLICT");
             if (current?.IsProposed == true && body["approveProposal"]?.GetValueKind() != System.Text.Json.JsonValueKind.True)
                 throw new UseCaseException(ErrorKind.Conflict, "برای فعال‌شدن تعرفه، نرخ پیشنهادی را صریحاً تأیید کنید.", code: "TARIFF_APPROVAL_REQUIRED");
+            // A legacy amount belongs to this cut. Carry it forward verbatim, even when an older editor posts a different value.
+            if (current != null && current.Rates.TryGetPropertyValue(CutTariff.LegacySetup, out var legacySetup))
+                rates[CutTariff.LegacySetup] = legacySetup?.DeepClone();
             if (current is { IsProposed: false } && JsonNode.DeepEquals(current.Rates,rates)) return current;
             var next = new CutTariffRevision(id,checked((int)expected+1),Input.Now(),rates);
             await tariffs.Append(next);

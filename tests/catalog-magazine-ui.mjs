@@ -148,7 +148,8 @@ export async function catalogMagazineChecks({ page, base, check }) {
     await page.getByRole("button",{name:"محاسبه هزینه",exact:true}).click();
     const result=await (await calculation).json();
     assert.equal(result.discountPercent,percent);
-    await page.getByRole("definition").getByText(formatToman(result.total),{exact:true}).waitFor();
+    const totalRow = page.locator(".price-summary > div").filter({ has: page.getByText("مبلغ نهایی", { exact: true }) });
+    await totalRow.getByText(formatToman(result.total), { exact: true }).waitFor();
     check(await page.getByRole("definition",{exact:true}).filter({hasText:percent.toLocaleString("fa-IR")+"٪"}).isVisible(),"catalog discount at "+quantity+" copies equals "+percent+" percent");
   }
   await verifyDiscount(50,0);await verifyDiscount(51,10);

@@ -1,7 +1,7 @@
 import { bookSizes, type BookDetails } from "./book-options";
 import { quantitySavings, quoteBook } from "./book-pricing";
 export type Rates = Record<
-  "bw" | "color" | "cream" | "coated" | "soft" | "hard" | "spiral" | "setup" | "coverPrint" | "coverPaper" | "lamination" |
+  "bw" | "color" | "cream" | "coated" | "soft" | "hard" | "spiral" | "coverPrint" | "coverPaper" | "lamination" |
   "roundCorners" | "shrink" | "goldFoil" | "silverFoil" | "spotUV" | "endpaperBw" | "endpaperColor" |
   "bookmark" | "coloredEdges" | "metallicEdges" | "bellyBand" | "thickEdges" | "hardCoverJacket" | "ribbon" | "laminatedEndpaper", number
 >;
@@ -57,9 +57,10 @@ export function quote(spec: PrintSpec, rates: Rates, discountPercent = 0) {
     spec.pages * (rates[spec.color] + paperExtra),
   );
   const binding = rates[spec.binding];
-  const subtotal = (print + binding) * spec.quantity;
+  const unitBeforeDiscount = print + binding;
+  const subtotal = unitBeforeDiscount * spec.quantity;
   const discountAmount = quantitySavings(subtotal, discountPercent);
-  const total = subtotal - discountAmount + rates.setup;
+  const total = subtotal - discountAmount;
   return {
     print,
     binding,
@@ -67,7 +68,7 @@ export function quote(spec: PrintSpec, rates: Rates, discountPercent = 0) {
     extras: 0,
     finishing: [] as { key: string; label: string; unit: number }[],
     spine: 0,
-    setup: rates.setup,
+    unitBeforeDiscount,
     subtotal,
     discountAmount,
     total,

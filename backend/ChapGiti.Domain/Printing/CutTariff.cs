@@ -4,7 +4,9 @@ namespace ChapGiti.Domain.Printing;
 
 public static class CutTariff
 {
-    public static IReadOnlyList<string> Keys { get; } = ["bw","color","cream","coated","soft","hard","spiral","coverPrint","coverPaper","lamination","setup"];
+    public const string LegacySetup = "setup";
+    public static IReadOnlyList<string> Keys { get; } = ["bw","color","cream","coated","soft","hard","spiral","coverPrint","coverPaper","lamination"];
+    public static bool IsCutRate(string key) => key == LegacySetup || Keys.Contains(key);
 
     // Proposal only. Base ink follows the catalog print factor, materials follow sheet area,
     // and half of binding is fixed handling, with half proportional to spine length.
@@ -23,7 +25,6 @@ public static class CutTariff
             decimal amount = rates[key]!.GetValue<long>();
             var proposed = key switch
             {
-                "setup" => amount,
                 "bw" or "color" or "coverPrint" => amount * factor,
                 "soft" or "hard" or "spiral" => amount * (21.5m + height) / 43m,
                 _ => amount * width * height / (14.5m * 21.5m)
@@ -36,7 +37,8 @@ public static class CutTariff
     public static JsonObject Validate(JsonObject rates)
     {
         var result = new JsonObject();
-        if (rates.Count != Keys.Count) throw new RuleViolation("همهٔ ردیف‌های تعرفهٔ چاپ این قطع را تکمیل کنید.");
+        if (rates.Any(entry => !IsCutRate(entry.Key)) || Keys.Any(key => !rates.ContainsKey(key)))
+            throw new RuleViolation("همهٔ ردیف‌های تعرفهٔ چاپ این قطع را تکمیل کنید.");
         foreach (var key in Keys)
         {
             if (rates[key] is not JsonValue value || !decimal.TryParse(value.ToJsonString(), System.Globalization.NumberStyles.Number,

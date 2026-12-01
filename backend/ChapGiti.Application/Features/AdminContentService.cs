@@ -16,7 +16,7 @@ public sealed class AdminContentService(
         return UseCaseResult.Json(new
         {
             site = await content.Read("site", "settings"),
-            rates = new JsonObject(stored.Where(entry => !CutTariff.Keys.Contains(entry.Key))
+            rates = new JsonObject(stored.Where(entry => !CutTariff.IsCutRate(entry.Key))
                 .Select(entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone()))),
             orderFileMinimums = (await uploads.All()).ToDictionary(p=>p.Key,p=>p.Value.MinimumFiles),
             orderRequirements = await content.OrderRequirements(),
@@ -86,7 +86,7 @@ public sealed class AdminContentService(
     private JsonObject ValidatedRates(JsonObject input,bool finishingOnly)
     {
         var result=new JsonObject();
-        foreach (var key in defaults.Root["rates"]!.AsObject().Select(item=>item.Key).Where(k=>!CutTariff.Keys.Contains(k) || (!finishingOnly && input.ContainsKey(k))))
+        foreach (var key in defaults.Root["rates"]!.AsObject().Select(item=>item.Key).Where(k=>!CutTariff.IsCutRate(k) || (!finishingOnly && input.ContainsKey(k))))
         {
             try { result[key]=Input.Number(input,key,0,10_000_000); }
             catch (RuleViolation) { throw new UseCaseException(ErrorKind.Invalid,"تعرفه‌ها باید عدد صحیح بین صفر و ۱۰٬۰۰۰٬۰۰۰ تومان باشند.",code:"TARIFF_INVALID"); }
@@ -100,7 +100,7 @@ public sealed class AdminContentService(
         var stored=await content.StoredRates() ?? new JsonObject();
         foreach (var (key,value) in values)
         {
-            if (CutTariff.Keys.Contains(key))
+            if (CutTariff.IsCutRate(key))
             {
                 if (stored[key]!=null && !JsonNode.DeepEquals(stored[key],value))
                     throw new UseCaseException(ErrorKind.Conflict,"برای تغییر نرخ چاپ ابتدا قطع کتاب را انتخاب کنید.",code:"CUT_TARIFF_SCOPE_REQUIRED");

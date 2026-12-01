@@ -19,7 +19,7 @@ internal static class FinalAgreementAcceptance
         var previousVersion=previous["version"]!.GetValue<int>();
         var originalRates=previous["rates"]!.AsObject();
         var changedRates=originalRates.DeepClone().AsObject();
-        changedRates["setup"]=originalRates["setup"]!.GetValue<long>()+1000;
+        changedRates["bw"]=originalRates["bw"]!.GetValue<long>()+1000;
         var orderRequest=customer.PostAsync("/api/orders",form);
         var tariffEdit=checks.Request(second,"PUT",tariffPath,new{version=previousVersion,rates=changedRates});
         await Task.WhenAll(orderRequest,tariffEdit);
@@ -38,7 +38,9 @@ internal static class FinalAgreementAcceptance
         var expected=version==previousVersion?originalRates:changedRates;
         checks.Check((version==previousVersion || version==previousVersion+1) &&
             version==estimate["tariffVersion"]!.GetValue<int>() &&
-            expected.All(pair=>JsonNode.DeepEquals(savedRates[pair.Key],pair.Value)),
+            expected.Where(pair=>pair.Key!="setup").All(pair=>JsonNode.DeepEquals(savedRates[pair.Key],pair.Value)) &&
+            !savedRates.AsObject().ContainsKey("setup") && !estimate.AsObject().ContainsKey("setup") &&
+            estimate["total"]!.GetValue<long>()==estimate["subtotal"]!.GetValue<long>()-estimate["discountAmount"]!.GetValue<long>(),
             "concurrent SQL tariff edit and order submission persist a complete single-version estimate");
         var file=opened["files"]![0]!["id"]!.ToString();
         async Task<long> Version()=>(await checks.Request(admin,"GET",adminPath))["order"]!["version"]!.GetValue<long>();

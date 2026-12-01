@@ -87,7 +87,8 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     const editor=page.locator(".cut-tariff-panel");
     const bw=editor.getByRole("textbox",{name:"چاپ هر صفحه سیاه و سفید",exact:true});
     await bw.waitFor();
-    check(await editor.locator("fieldset input").count()===11,"all eleven cut-specific prices are editable under their actual catalog cut");
+    check(await editor.locator("fieldset input").count()===10 && !await editor.getByRole("group",{name:"آماده‌سازی",exact:true}).count() &&
+      !await editor.getByLabel("هزینه ثابت آماده‌سازی هر سفارش",{exact:true}).count(),"ten active cut-specific prices remain editable and setup is absent");
     check(!await page.locator(".legacy-tariffs").count() && !await page.getByText(/نرخ‌های قدیمی بدون قطع/).count(), "historical general prices are absent");
     const initialBW=await bw.inputValue();
     await bw.fill("۹۹۹");
@@ -100,7 +101,8 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     check((await selector.innerText()).includes("رقعی") && (await bw.inputValue()).replaceAll("٬","")==="۱۲۳۴","dismissing a cut change preserves Persian-number edits");
     const saved=page.waitForResponse(r=>r.request().method()==="PUT" && r.url().includes("/admin/print-tariffs/"));
     await editor.getByRole("button",{name:"ذخیره تعرفه این قطع"}).click();
-    check((await saved).ok(),"only the selected cut is versioned on explicit save");
+    const savedTariff=await saved;
+    check(savedTariff.ok() && !Object.hasOwn(savedTariff.request().postDataJSON().rates,"setup"),"cut tariff saves submit only the active rates");
     const catalogResponse=await page.request.get(base+"/api/admin/print-catalog");
     const template=(await catalogResponse.json()).items.find(item=>item.kind==="bookSizes" && item.code==="vaziri");
     const made=await page.request.post(base+"/api/admin/print-catalog",{headers:{Origin:base},data:{...template,code:"synthetic-tariff",label:"قطع آزمایشی تعرفه",isDefault:false}});
@@ -174,6 +176,8 @@ export async function workflowModernizationChecks({page, browser, base, check, c
     check(true,"an order history event with no recorded author renders without breaking the admin detail");
     await page.getByRole("tab",{name:"مشخصات",exact:true}).click();
     await page.getByText("ثبت نشده / ثبت نشده",{exact:true}).waitFor();
+    await page.locator(".admin-cost-breakdown .quote-row").filter({hasText:"آماده‌سازی"}).getByText(/۲۰۰/).waitFor();
+    check(true,"historical order still displays its recorded setup amount");
     check(true,"an incomplete historical specification displays its missing page and copy counts without inventing values");
     check(await adminMenu.locator('[aria-current="page"]').count()===1,"administrator detail highlights only the order parent");
     const filtered="/admin/orders?oldestFirst=true&pageSize=10";

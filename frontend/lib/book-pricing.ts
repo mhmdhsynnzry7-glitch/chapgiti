@@ -195,16 +195,17 @@ export function quoteBook(
     ),
   }));
   const extras = finishing.reduce((sum, row) => sum + row.unit, 0);
-  const subtotal = (print + binding + cover + extras) * spec.quantity;
-  const discountAmount = quantitySavings(subtotal, discountPercent),
-    total = subtotal - discountAmount + rates.setup;
+  const unitBeforeDiscount = print + binding + cover + extras;
+  const subtotal = unitBeforeDiscount * spec.quantity;
+  const discountAmount = quantitySavings(subtotal, discountPercent);
+  const total = subtotal - discountAmount;
   return {
     print,
     binding,
     cover,
     extras,
     finishing,
-    setup: rates.setup,
+    unitBeforeDiscount,
     subtotal,
     discountAmount,
     total,
