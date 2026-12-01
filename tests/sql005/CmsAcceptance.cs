@@ -41,7 +41,7 @@ internal static class CmsAcceptance
         var storedBanners=JsonNode.Parse((await database.Read("SELECT [value] FROM dbo.Settings WHERE [key]='banners'"))!.Str("value"))!.AsArray();
         checks.Check(storedBanners.Single(b=>b!["id"]!.ToString()=="sql-no-cta")!["label"]!.ToString()=="","optional banner CTA is genuinely persisted by the SQL repository");
         var publicContent=await checks.Request(guest,"GET","public/bootstrap");
-        checks.Check(publicContent["portfolio"]!.AsArray().Count==0&&publicContent["articles"]!.AsArray().Count==0,"SQL-backed bootstrap never advertises the retired modules");
-        checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Articles"))!.Num("n")>=4,"retiring public CMS modules does not delete historical SQL articles");
+        checks.Check(publicContent["portfolio"]!.AsArray().Count==0&&publicContent["articles"]!.AsArray().Count==0,"the legacy bootstrap keeps portfolio and magazine arrays empty while dedicated content endpoints serve the magazine");
+        checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Articles"))!.Num("n")>=4,"CMS changes preserve historical and newly published SQL articles");
     }
 }

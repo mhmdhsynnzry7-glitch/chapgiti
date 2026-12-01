@@ -80,10 +80,29 @@ internal sealed class AcceptanceChecks
         if(!condition)throw new InvalidOperationException(label);
         lock(Passed){Passed.Add(label);Console.WriteLine("PASS "+label);}
     }
+    public Task<JsonNode> SubmitPrintRequest(HttpClient customer, JsonObject request, int expected)
+        => Request(customer,"POST","orders",OrderWorkflowApi.Multipart(request,OrderWorkflowFixtures.Pdf()),expected);
+
+    public async Task AcceptFinalConditions(string id, HttpClient admin, HttpClient customer)
+    {
+        var detail=await Request(admin,"GET","admin/orders/"+id);
+        var key=Guid.NewGuid().ToString();
+        await Request(admin,"POST","admin/orders/"+id+"/delivery-terms",new {
+            idempotencyKey=key, expectedVersion=detail["order"]!["version"]!.GetValue<long>(),
+            delivery="Collect the completed order", reviewedFileId=detail["order"]!["approved_file_id"]!.ToString()
+        });
+        var updated=await Request(customer,"GET","customer/orders/"+id);
+        await Request(customer,"POST","customer/orders/"+id+"/delivery-terms/accept",new {
+            idempotencyKey=Guid.NewGuid().ToString(), expectedVersion=updated["order"]!["version"]!.GetValue<long>(),termsId=key
+        });
+    }
+
     public async Task<JsonNode> Request(HttpClient client,string method,string path,object? body=null,int expected=200) {
         using var request=new HttpRequestMessage(new HttpMethod(method),"/api/"+path);
-        if(body!=null)request.Content=JsonContent.Create(body);
+        if(body!=null)request.Content=body as HttpContent ?? JsonContent.Create(body);
         using var response=await client.SendAsync(request);var result=await response.Content.ReadAsStringAsync();
+        if ((int)response.StatusCode != expected && JsonNode.Parse(result) is JsonObject error && error["code"] is JsonValue code)
+            Console.WriteLine("SQL API error code: "+code);
         Check((int)response.StatusCode==expected,"SQL API "+method+" "+path+" -> "+expected+" (actual "+(int)response.StatusCode+")");
         return JsonNode.Parse(result)!;
     }

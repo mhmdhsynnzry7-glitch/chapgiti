@@ -23,18 +23,20 @@ internal static class AuditWorkflows
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Customer_Accounts a JOIN dbo.Customer_Registrations r ON r.id=a.registration_id WHERE a.phone=@p0 AND r.phone_verified=1", phone))!.Num("n") == 1,
             "SQL registration atomically persists exactly one verified account/profile and consumes the grant");
         await checks.Request(customer, "POST", "customer/login", new { phone, password });
-        var spec = new { pages = 120, quantity = 1, size = "raghi", paper = "white", color = "bw", binding = "soft" };
-        var key = Guid.NewGuid().ToString();
-        var receipt = await checks.Request(customer, "POST", "orders", new { idempotencyKey = key, title = "Audit SQL persisted order", spec }, 201);
-        await checks.Request(customer, "POST", "orders", new { idempotencyKey = key, title = "Audit SQL persisted order", spec });
+        var submission=OrderWorkflowApi.Creation("book-printing");
+        submission["title"]="Audit SQL persisted order";
+        var receipt=await checks.SubmitPrintRequest(customer,submission,201);
+        await checks.SubmitPrintRequest(customer,submission,200);
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Orders o JOIN dbo.Events e ON e.order_id=o.id WHERE o.id=@p0 AND e.status='new'", receipt["id"]!.ToString()))!.Num("n") == 1,
             "SQL order creation/replay persists one order and one initial event");
-        var opened = await checks.Request(admin, "POST", "admin/orders/" + receipt["id"] + "/open");
+        await checks.Request(admin, "POST", "admin/orders/" + receipt["id"] + "/open");
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Events WHERE order_id=@p0 AND status='review'", receipt["id"]!.ToString()))!.Num("n") == 1,
             "SQL explicit opening persists one review event");
+        var original=await checks.Request(admin,"GET","admin/orders/"+receipt["id"]);
+        var originalFileId=original["files"]!.AsArray().Single()!["id"]!.ToString();
         using (var upload = new HttpRequestMessage(HttpMethod.Post, "/api/orders/" + receipt["id"] + "/files"))
         {
-            upload.Content = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\n% synthetic audit fixture\n%%EOF"));
+            upload.Content = new ByteArrayContent(OrderWorkflowFixtures.Pdf("synthetic additional source"));
             upload.Content.Headers.ContentType = new("application/pdf");
             upload.Headers.Add("X-Order-Code", receipt["code"]!.ToString());
             upload.Headers.Add("X-File-Name", "audit.pdf");
@@ -53,8 +55,9 @@ internal static class AuditWorkflows
             checks.Check((int)missing.StatusCode==404,"missing private bytes return 404 without a server-path leak");
         }
         var orderId=receipt["id"]!.ToString();
+        var current=await checks.Request(admin,"GET","admin/orders/"+orderId);
         var proposal=Guid.NewGuid().ToString();
-        await checks.Request(admin,"POST","admin/orders/"+orderId+"/quotes",new{idempotencyKey=proposal,expectedVersion=opened["order"]!["version"]!.GetValue<int>(),amountToman=440000,scopeText="Printed book",deliveryTerms="Collect at shop",exclusionsText="Shipping"});
+        await checks.Request(admin,"POST","admin/orders/"+orderId+"/quotes",new{idempotencyKey=proposal,expectedVersion=current["order"]!["version"]!.GetValue<int>(),reviewedFileId=originalFileId,amountToman=440000,scopeText="Printed book",deliveryTerms="Collect at shop",exclusionsText="Shipping"});
         var pending=await checks.Request(customer,"GET","customer/orders/"+orderId);
         var q=pending["quotes"]!.AsArray().Last()!;
         var changes=await Task.WhenAll(Enumerable.Range(0,2).Select(async _=>{
@@ -62,6 +65,7 @@ internal static class AuditWorkflows
             using var response=await customer.SendAsync(message);return (int)response.StatusCode;
         }));
         checks.Check(changes.Order().SequenceEqual(new[]{200,409}),"real SQL competing owner approvals produce one commit and one version conflict");
+        await checks.AcceptFinalConditions(orderId,admin,customer);
         var accepted=await checks.Request(admin,"GET","admin/orders/"+orderId);
         await checks.Request(admin,"POST","admin/orders/"+orderId+"/start-printing",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=accepted["order"]!["version"]!.GetValue<int>()});
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Events WHERE order_id=@p0 AND status='printing'",orderId))!.Num("n")==1,"SQL owner approval and explicit start persist one production event");
@@ -79,15 +83,23 @@ internal static class AuditWorkflows
         checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Customer_Accounts WHERE phone='09100000002'"))!.Num("n")==1,
             "SQL password recovery preserves one account, revokes old sessions and leaves administrator authentication independent");
 
-        // Historical CMS remains persisted/authorized, while V2 hides the magazine.
-        var article = new { slug = "audit-first-article", title = "Audit first published article", excerpt = "A synthetic article created by the isolated SQL audit.",
-            content = "This is representative synthetic content for an isolated SQL acceptance test.", category = "Audit", published = true, seoTitle = "Audit article", seoDescription = "Isolated acceptance content" };
-        await checks.Request(admin, "POST", "admin/articles", article, 201);
-        using var anonymous = host.Client();
-        var bootstrap = await checks.Request(anonymous, "GET", "public/bootstrap");
+        const string slug = "audit-first-article";
+        var article = new {slug,title="Audit magazine article",excerpt="A synthetic summary for the isolated SQL audit.",
+            content="Representative article content sufficiently long for publication.",category="Audit",status="draft",
+            coverAssetId="",coverAlt="",authorName="",seoTitle="Audit article",seoDescription="Isolated acceptance content"};
+        var saved=await checks.Request(admin,"POST","admin/articles",article,201);
+        var articleId=saved["id"]!.ToString();
+        using var anonymous=host.Client();
+        await checks.Request(anonymous,"GET","public/articles/"+slug,expected:404);
+        var edit=(await checks.Request(admin,"GET","admin/articles/"+articleId)).AsObject();
+        edit["status"]="published";
+        await checks.Request(admin,"PUT","admin/articles/"+articleId,edit);
+        await checks.Request(anonymous,"GET","public/articles/"+slug);
         var articles=await checks.Request(admin,"GET","admin/articles");
-        checks.Check(bootstrap["articles"]!.AsArray().Count==0&&articles.AsArray().Any(a=>a?["slug"]?.ToString()==article.slug),
-            "retired magazine is hidden publicly while the SQL article persists in its authorized archive");
-        checks.Check(articles.AsArray().Count>=4,"historical CMS preserves the original three guides");
+        var bootstrap=await checks.Request(anonymous,"GET","public/bootstrap");
+        checks.Check(bootstrap["articles"]!.AsArray().Count==0 && articles["items"]!.AsArray().Any(a=>a?["slug"]?.ToString()==slug),
+            "published articles use the magazine API and remain editable in the administrator archive");
+        checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Articles WHERE slug IN('acceptance-legacy-guide-1','acceptance-legacy-guide-2','acceptance-legacy-guide-3') AND title=N'Legacy guide'"))!.Num("n")==3,
+            "all three guides present before the migration retain their slugs and titles");
     }
 }

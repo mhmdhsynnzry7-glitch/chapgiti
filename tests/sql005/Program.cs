@@ -12,6 +12,7 @@ if(args is ["--authorize-disposable-release-smoke",var extracted]) return await 
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-scaffold")return await ScaffoldEfSchema.Run();
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-contract")return await ScaffoldEfSchema.Run(metadataOnly:true);
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-modernization")return await EfModernizationAcceptance.Run();
+if (args is ["--authorize-disposable-pre004-upgrade"]) return await EfActivationAcceptance.RunPre004Upgrade();
 if(args.Length==1&&args[0]=="--authorize-disposable-ef-activation")return await EfActivationAcceptance.Run();
 if(args.Length==1&&args[0]=="--authorize-disposable-express2025-activation")return await EfActivationAcceptance.Run(express2025:true);
 if(args.Length==1&&args[0]=="--authorize-disposable-express2025-catalog")return await EfModernizationAcceptance.Run(express2025:true);
@@ -47,6 +48,9 @@ try {
     await database.Write("INSERT dbo.Ticket_Messages VALUES(@p0,@p0,'customer',N'Historical general message',@p1)",oldTicket,now);
     await database.Write("INSERT dbo.Settings VALUES(N'acceptance-preserve',N'unchanged')");
 
+    foreach (var index in Enumerable.Range(1,3))
+        await database.Write("INSERT dbo.Articles(id,slug,title,excerpt,content,category,published,created_at,updated_at) VALUES(@p0,@p1,N'Legacy guide',N'Historical summary',N'Historical guide body',N'Synthetic',0,@p2,@p2)",Guid.NewGuid().ToString(),"acceptance-legacy-guide-"+index,now);
+
     // Prove that 004 is not a direct dependency, then roll back all 005 DDL.
     var sql005=File.ReadAllText(migrations.Single(f=>Path.GetFileName(f).StartsWith("005_")));
     await using(var db=database.Store()) {
@@ -58,6 +62,13 @@ try {
         });}catch(RollbackProbe){}
     }
     checks.Check((await database.Read("SELECT CASE WHEN COL_LENGTH('dbo.Tickets','order_id') IS NULL AND OBJECT_ID('dbo.Order_Notes') IS NULL THEN 1 ELSE 0 END n"))!.Num("n")==1,"transaction rollback removes the dependency probe schema");
+
+    // The dependency probe above targets 001–003. The current administrator
+    // repository needs effective_email from 004 even while testing the pre-005 API.
+    database.Stage(Path.GetFileName(migrations.Single(file => Path.GetFileName(file).StartsWith("004_", StringComparison.Ordinal))));
+    await database.Migrate();
+    checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Admin_Users WHERE email=@p0 AND effective_email=@p0 AND password_hash=@p1",email,hash))!.Num("n")==1,
+        "004 preserves the historical administrator and makes its effective email available to current login");
 
     await using var host=await AcceptanceHost.Start(database);
     using var customerClient=host.Client();using var otherClient=host.Client();using var adminClient=host.Client();using var anonymous=host.Client();
@@ -86,6 +97,17 @@ try {
     checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.columns WHERE object_id=OBJECT_ID('dbo.Order_Notes') AND ((name='note' AND TYPE_NAME(user_type_id)='nvarchar' AND max_length=-1 AND is_nullable=0) OR (name='actor' AND max_length=508 AND is_nullable=0) OR (name='created_at' AND TYPE_NAME(user_type_id)='datetime2' AND scale=3 AND is_nullable=0))"))!.Num("n")==3,"note text/actor/time SQL types and nullability match repository contract");
     checks.Check((await database.Read("SELECT COUNT(*) n FROM sys.check_constraints WHERE name='CK_OrderNotes_NoteLength' AND is_disabled=0 AND is_not_trusted=0"))!.Num("n")==1,"trusted SQL CHECK enforces the 5000 UTF-16-unit note limit");
     checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Tickets WHERE id=@p0 AND order_id IS NULL AND subject=N'Historical general ticket'",oldTicket))!.Num("n")==1,"pre-005 ticket becomes nullable-order general ticket with history unchanged");
+
+    var unavailable = await checks.Request(customerClient,"POST","tickets",new {idempotencyKey=Guid.NewGuid().ToString(),orderId=order,subject="Before message read state",message="Missing current messaging schema"},503);
+    checks.Check(unavailable["code"]?.ToString()=="SUPPORT_SCHEMA_PENDING","current ticket writes are guarded on the historical 005-only schema");
+    var legacyQuoteOrder = await QuoteAcceptance.VerifyMigration(database,checks);
+    await NotificationAcceptance.VerifyMigration(database,checks,customerClient);
+    await EfActivationAcceptance.UpgradeForCurrentApi(database,checks);
+    var catalog=await checks.Request(adminClient,"GET","admin/print-catalog");
+    var cut=catalog["items"]!.AsArray().Single(item=>item!["kind"]!.ToString()=="bookSizes" && item["code"]!.ToString()=="raghi")!;
+    var tariffPath="admin/print-tariffs/"+cut["id"];
+    var tariff=await checks.Request(adminClient,"GET",tariffPath);
+    await checks.Request(adminClient,"PUT",tariffPath,new {version=tariff["version"],rates=tariff["rates"],approveProposal=true});
 
     var linked=Guid.NewGuid().ToString();var ticketBody=new{idempotencyKey=linked,orderId=order,subject="Linked acceptance",message="A real SQL persisted support request."};
     await checks.Request(customerClient,"POST","tickets",ticketBody,201);
@@ -120,8 +142,10 @@ try {
     checks.Check(orderDetail["notesAvailable"]!.GetValue<bool>()&&orderDetail["internalNotes"]!.AsArray().Count==2&&orderDetail["order"]!["admin_notes"]!.ToString()=="legacy-private-note","real SQL append/history preserves legacy private note and supports 5000 Unicode characters");
     checks.Check(orderDetail["internalNotes"]!.AsArray().All(n=>n!["actor"]!.ToString()==email&&n["created_at"]!=null),"note author and timestamp survive SQL persistence");
     var customerOrder=await checks.Request(customerClient,"GET","customer/orders/"+order);
-    var tracked=await checks.Request(anonymous,"POST","track",new{code=orderDetail["order"]!["code"]!.ToString(),phone});
-    checks.Check(new[]{customerOrder,tracked}.All(r=>!r.ToJsonString().Contains("legacy-private-note")&&!r.ToJsonString().Contains("internalNotes")&&!r.ToJsonString().Contains("یادداشت خصوصی")),"private note sources never leak through owner or public tracking APIs");
+    var tracking=new{code=orderDetail["order"]!["code"]!.ToString(),phone};
+    await checks.Request(anonymous,"POST","track",tracking,401);
+    var tracked=await checks.Request(customerClient,"POST","track",tracking);
+    checks.Check(new[]{customerOrder,tracked}.All(r=>!r.ToJsonString().Contains("legacy-private-note")&&!r.ToJsonString().Contains("internalNotes")&&!r.ToJsonString().Contains("یادداشت خصوصی")),"private note sources never leak through owner order detail or authenticated tracking");
     checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Order_Notes WHERE order_id=@p0",order))!.Num("n")==2,"note replay/invalid input never adds SQL rows");
     foreach(var tooLong in new[]{new string('ن',5001),new string('ن',5000)+" "}) {
         try {await database.Write("INSERT dbo.Order_Notes VALUES(@p0,@p1,@p2,N'test',SYSUTCDATETIME())",Guid.NewGuid().ToString(),order,tooLong);checks.Check(false,"oversized raw SQL note must fail");}
@@ -139,7 +163,7 @@ try {
     checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Settings WHERE [key]=N'acceptance-preserve' AND [value]=N'unchanged'"))!.Num("n")==1,"unrelated settings survive migrations and acceptance flows");
     checks.Check((await database.Read("SELECT COUNT(*) n FROM dbo.Admin_Users WHERE email=@p0 AND password_hash=@p1",email,hash))!.Num("n")==1,"migration chain and note writes preserve existing administrator credentials");
     checks.Check((await database.Read("SELECT (SELECT COUNT(*) FROM dbo.Tickets t LEFT JOIN dbo.Orders o ON o.id=t.order_id WHERE t.order_id IS NOT NULL AND o.id IS NULL)+(SELECT COUNT(*) FROM dbo.Order_Notes n LEFT JOIN dbo.Orders o ON o.id=n.order_id WHERE o.id IS NULL) n"))!.Num("n")==0,"no orphaned order links or notes remain");
-    await QuoteAcceptance.Run(database,host,checks,adminClient,customerClient,otherClient);
+    await QuoteAcceptance.Run(database,legacyQuoteOrder,checks,adminClient,customerClient,otherClient);
     await NotificationAcceptance.Run(database,host,checks,adminClient,customerClient,otherClient);
     // Independent acceptance phases share this disposable catalog. Expire only its synthetic
     // intake counters; do not weaken production limits or touch any operational records.

@@ -5,7 +5,7 @@ namespace ChapGiti.SqlAcceptanceTests;
 
 internal static class QuoteAcceptance
 {
-    public static async Task Run(IsolatedDatabase db,AcceptanceHost host,AcceptanceChecks checks,HttpClient admin,HttpClient customer,HttpClient other)
+    public static async Task<string> VerifyMigration(IsolatedDatabase db, AcceptanceChecks checks)
     {
         var legacy=Guid.NewGuid().ToString();
         await db.Write("INSERT dbo.Orders(id,code,customer,phone,title,service,spec,estimate,final_price,status,created_at,updated_at,customer_id) SELECT TOP(1) @p0,@p1,customer,phone,N'Pre-006 approved legacy',service,spec,estimate,123456,'confirmed',created_at,updated_at,customer_id FROM dbo.Orders",legacy,Guid.NewGuid().ToString("N")[..20]);
@@ -18,11 +18,17 @@ internal static class QuoteAcceptance
         var migrationFile=File.ReadAllText("backend/ChapGiti.Infrastructure/Persistence/Migrations/006_order_quotes.sql");
         var checksum=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(migrationFile.Replace("\r\n","\n"))));
         checks.Check((await db.Read("SELECT checksum FROM dbo.Schema_Migrations WHERE name='006_order_quotes.sql'"))!.Str("checksum")==checksum,"006 recorded checksum matches the prepared migration");
-        await checks.Request(admin,"POST","admin/orders/"+legacy+"/start-printing",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=1});
+        return legacy;
+    }
+
+    public static async Task Run(IsolatedDatabase db,string legacy,AcceptanceChecks checks,HttpClient admin,HttpClient customer,HttpClient other)
+    {
+        await checks.Request(admin,"POST","admin/orders/"+legacy+"/start-printing",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=1},409);
         checks.Check((await db.Read("SELECT final_price FROM dbo.Orders WHERE id=@p0",legacy))!.Num("final_price")==123456&&
-            (await db.Read("SELECT COUNT(*) n FROM dbo.Order_Quotes WHERE order_id=@p0",legacy))!.Num("n")==0,"historical confirmed order starts with its preserved price without invented customer acceptance");
-        var spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"};
-        var created=await checks.Request(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid().ToString(),title="SQL proposal request",spec},201);
+            (await db.Read("SELECT COUNT(*) n FROM dbo.Order_Quotes WHERE order_id=@p0",legacy))!.Num("n")==0,"historical confirmed order keeps its price and cannot start printing without genuine customer acceptance");
+        var submission=OrderWorkflowApi.Creation("book-printing");
+        submission["title"]="SQL proposal request";
+        var created=await checks.SubmitPrintRequest(customer,submission,201);
         var id=created["id"]!.ToString();
         checks.Check((await db.Read("SELECT workflow_version FROM dbo.Orders WHERE id=@p0",id))!.Num("workflow_version")==2,"new SQL inserts default to the customer-approval workflow");
         async Task<JsonNode> Read()=>await checks.Request(admin,"GET","admin/orders/"+id);
@@ -47,6 +53,7 @@ internal static class QuoteAcceptance
         var activity=await checks.Request(admin,"GET","admin/activity?type=order_status&page=1&pageSize=50");
         checks.Check(activity["items"]!.AsArray().Any(row=>row!["order_id"]?.ToString()==id&&row["status"]?.ToString()=="confirmed"&&row["actor"]?.ToString()==row["customer_name"]?.ToString()),"real SQL activity attributes owner approval without exposing technical actor prefixes");
         checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Orders o JOIN dbo.Order_Quotes q ON q.order_id=o.id WHERE o.id=@p0 AND o.status='confirmed' AND q.state='accepted' AND o.final_price=q.amount_toman AND q.accepted_by_customer=o.customer_id",id))!.Num("n")==1,"real SQL acceptance atomically aligns owner, quote amount, accepted state and queued order");
+        await checks.AcceptFinalConditions(id,admin,customer);
         var started=new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=await Version()};
         await checks.Request(admin,"POST","admin/orders/"+id+"/start-printing",started);await checks.Request(admin,"POST","admin/orders/"+id+"/start-printing",started);
         checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Events WHERE order_id=@p0 AND status='printing'",id))!.Num("n")==1,"real SQL repeated production command creates one event");

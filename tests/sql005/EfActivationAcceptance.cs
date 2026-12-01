@@ -9,8 +9,16 @@ using ChapGiti.Domain.Common;
 namespace ChapGiti.SqlAcceptanceTests;
 
 // Explicit disposable acceptance; it never reads configured/operational connection strings.
-internal static class EfActivationAcceptance
+internal static partial class EfActivationAcceptance
 {
+    internal static async Task UpgradeForCurrentApi(IsolatedDatabase db, AcceptanceChecks checks)
+    {
+        Directory.CreateDirectory(Artifacts);
+        var migrated = await Command(db, "--migrate");
+        checks.Check(migrated.ExitCode == 0 && (await Command(db, "--check")).ExitCode == 0,
+            "the official runner installs the remaining legacy and EF migrations before current API workflows");
+    }
+
     private static readonly string Artifacts = Path.Combine(".qa", "ef-activation-" + Guid.NewGuid().ToString("N"));
     private static readonly string[] ExpectedEf = [
         "20261117090230_Legacy009Baseline", "20261117092337_CatalogAndMagazine",

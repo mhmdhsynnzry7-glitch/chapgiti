@@ -1,5 +1,15 @@
 # Isolated SQL acceptance
 
+## Upgrade from a real pre-004 schema
+
+From the repository root with disposable SQL authorization, run this profile on its own LocalDB instance:
+
+```powershell
+dotnet run --project tests/sql005 -c Verification -- --authorize-disposable-pre004-upgrade
+```
+
+The fixture stages 001–003 and inserts synthetic records in their original shape. It runs the actual application's read-only startup check, the official maintenance command, both release checks, a second maintenance pass, and then current authentication and ticket APIs. Checks include historical migration timestamps and checksums, administrator email fallback, profile overrides and database-enforced uniqueness, historical customer credentials, order prices and workflow, message ownership and custom service preservation. Runtime calls use the fully upgraded schema. The 005 profile tests the 005 DDL on 001–003 in a rolled-back transaction. It applies 004 before administrator login, validates 005–007 at their actual schema boundaries, and requires the complete migration chain before exercising current ticket, order and magazine endpoints. Run the profiles sequentially on memory-constrained machines.
+
 ## EF activation runbook acceptance
 
 From the repository root, only with explicit disposable-database authorization:

@@ -10,7 +10,7 @@ namespace ChapGiti.SqlAcceptanceTests;
 
 internal static class NotificationAcceptance
 {
-    public static async Task Run(IsolatedDatabase db, AcceptanceHost host, AcceptanceChecks checks, HttpClient admin, HttpClient customer, HttpClient other)
+    public static async Task VerifyMigration(IsolatedDatabase db, AcceptanceChecks checks, HttpClient customer)
     {
         var unavailable = await checks.Request(customer,"GET","customer/notifications/unread-count",expected:503);
         checks.Check(unavailable["code"]!.ToString()=="NOTIFICATIONS_UNAVAILABLE","pre-007 storage is explicitly unavailable without blocking existing business compatibility");
@@ -25,10 +25,15 @@ internal static class NotificationAcceptance
             (await db.Read("SELECT COUNT(*) n FROM dbo.Notifications"))!.Num("n")==0,"007 preserves historical requests and never fabricates historical notifications");
         checks.Check((await db.Read("SELECT COUNT(*) n FROM sys.foreign_keys WHERE parent_object_id=OBJECT_ID('dbo.Notifications') AND is_disabled=0 AND is_not_trusted=0"))!.Num("n")==2&&
             (await db.Read("SELECT COUNT(*) n FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Notifications') AND name LIKE 'IX_Notifications_%'"))!.Num("n")==4,"notification recipient FKs and paging/unread indexes exist and are trusted");
+    }
+
+    public static async Task Run(IsolatedDatabase db, AcceptanceHost host, AcceptanceChecks checks, HttpClient admin, HttpClient customer, HttpClient other)
+    {
         using var guest=host.Client();await checks.Request(guest,"GET","customer/notifications",expected:401);await checks.Request(customer,"GET","admin/notifications",expected:401);await checks.Request(admin,"GET","customer/notifications",expected:401);
-        var spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"};
-        var key=Guid.NewGuid().ToString();var creation=new{idempotencyKey=key,title="SQL notification request",spec};
-        var result=await checks.Request(customer,"POST","orders",creation,201);await checks.Request(customer,"POST","orders",creation);
+        var creation=OrderWorkflowApi.Creation("book-printing");
+        creation["title"]="SQL notification request";
+        var result=await checks.SubmitPrintRequest(customer,creation,201);
+        await checks.SubmitPrintRequest(customer,creation,200);
         var id=result["id"]!.ToString();
         async Task<long> Count(string type)=>(await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE entity_id=@p0 AND event_type=@p1",id,type))!.Num("n");
         async Task<JsonNode> Detail()=>await checks.Request(admin,"GET","admin/orders/"+id);
@@ -50,6 +55,7 @@ internal static class NotificationAcceptance
         await db.Write("DROP TRIGGER dbo.NotificationAcceptance_RollbackProbe");
         await checks.Request(customer,"POST","customer/orders/"+id+"/quote/accept",decision);await checks.Request(customer,"POST","customer/orders/"+id+"/quote/accept",decision);
         checks.Check(await Count("quote.accepted")==1,"successful retry after rollback commits one approval notification");
+        await checks.AcceptFinalConditions(id,admin,customer);
         var start=new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=await Version()};
         await checks.Request(admin,"POST","admin/orders/"+id+"/start-printing",start);await checks.Request(admin,"POST","admin/orders/"+id+"/start-printing",start);
         foreach(var status in new[]{"binding","ready","completed"})await checks.Request(admin,"PATCH","admin/orders/"+id,new{idempotencyKey=Guid.NewGuid().ToString(),version=await Version(),status});
@@ -102,7 +108,9 @@ internal static class NotificationAcceptance
         checks.Check((await db.Read("SELECT COUNT(*) n FROM dbo.Notifications WHERE body LIKE N'%private%' OR body LIKE N'%450000%'"))!.Num("n")==0,"persisted notification bodies exclude private support content and commercial amounts");
         await checks.Request(admin,"PUT","admin/profile/email",new{email="changed-notification-admin@example.test"});
         checks.Check((await checks.Request(admin,"GET","admin/notifications"))["total"]!.GetValue<int>()>0,"editable admin profile email does not orphan SQL notification ownership");
-        var fresh=(await checks.Request(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid().ToString(),title="SQL stable admin identity",spec},201))["id"]!.ToString();
+        var nextRequest=OrderWorkflowApi.Creation("book-printing");
+        nextRequest["title"]="SQL stable admin identity";
+        var fresh=(await checks.SubmitPrintRequest(customer,nextRequest,201))["id"]!.ToString();
         await checks.Request(admin,"POST","admin/orders/"+fresh+"/open");
         var freshDetail=await checks.Request(admin,"GET","admin/orders/"+fresh);
         await checks.Request(admin,"POST","admin/orders/"+fresh+"/quotes",new{idempotencyKey=Guid.NewGuid().ToString(),expectedVersion=freshDetail["order"]!["version"]!.GetValue<long>(),amountToman=120000,scopeText="Stable identity quote",deliveryTerms="",exclusionsText=""});
