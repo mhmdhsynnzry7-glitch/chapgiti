@@ -89,14 +89,18 @@ internal static class SmartNotificationAcceptance
         await checks.Request(admin, "DELETE", "admin/notifications/devices/" + firstDevice, expected:404);
         await checks.Request(customer, "DELETE", "customer/notifications/devices/" + adminDevice, expected:404);
         await checks.Request(admin, "POST", "admin/notifications/test", new { channel="push", deviceId=firstDevice },503);
+        await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" },503);
+        var order = await fixtures.LegacyOrder("review", null, modern:true);
+        var trackingCode = (await database.Read("SELECT code FROM dbo.Orders WHERE id=@p0", order))!.Str("code");
+        host.ConfigureSmsTestOrder(trackingCode);
         await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" });
         await Drain();
-        checks.Check(channels.Sms.Messages.Single().Address == OrderWorkflowFixtures.OtherPhone, "admin self-test targets only the operator-verified destination");
+        checks.Check(channels.Sms.Messages.Single() is { } testSms && testSms.Address == OrderWorkflowFixtures.OtherPhone &&
+            testSms.Sms == new OrderSms(OrderSmsTemplate.ORDER_CREATED, trackingCode), "admin self-test uses the real configured order code and verified destination");
         using (var forged = await guest.PostAsync("/api/notifications/boomerang", null))
             checks.Check((int)forged.StatusCode == 404, "public callback cannot trigger a fallback SMS");
 
-        var order = await fixtures.LegacyOrder("review", null, modern:true);
-        async Task Publish(NotificationEvent type, string eventId, bool rollback = false)
+        async Task Publish(NotificationEvent type, string eventId, bool rollback = false, bool toAdmin = false)
         {
             await using var scope = host.Services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<SqlStore>();
@@ -104,7 +108,7 @@ internal static class SmartNotificationAcceptance
             var publisher = scope.ServiceProvider.GetRequiredService<NotificationPublisher>();
             try {
                 await store.Transaction(async () => {
-                    await publisher.Publish(new(type,eventId,order,fixtures.Owner));
+                    await publisher.Publish(new(type,eventId,order,fixtures.Owner, ToAdministrators: toAdmin));
                     if (rollback) throw new OperationCanceledException("Synthetic rollback");
                     return true;
                 });
@@ -132,6 +136,32 @@ internal static class SmartNotificationAcceptance
         var uncertain = Guid.NewGuid().ToString();var uncertainKey="quote.issued:"+uncertain;
         await Publish(NotificationEvent.QuoteIssued,uncertain); await Drain();await Due(uncertainKey);await Drain();
         checks.Check(await Count(filter+" AND q.State='unknown'",uncertainKey)==2 && await Count(filter+" AND q.Channel='sms' AND q.Attempts=0",uncertainKey)==1, "ambiguous provider responses neither resend nor authorize SMS");
+        channels.Push.Next=DeliveryOutcome.Failed;
+        var events = new (NotificationEvent Type, string Key, OrderSmsTemplate Template, bool ToAdmin)[]
+        {
+            (NotificationEvent.RequestCreated, "order.created", OrderSmsTemplate.ORDER_CREATED, true),
+            (NotificationEvent.QuoteIssued, "quote.issued", OrderSmsTemplate.QUOTE_ISSUED, false),
+            (NotificationEvent.CorrectionRequested, "order.correction_requested", OrderSmsTemplate.CORRECTION_REQUESTED, false),
+            (NotificationEvent.DeliveryTermsIssued, "order.terms_issued", OrderSmsTemplate.TERMS_ISSUED, false),
+            (NotificationEvent.QuoteAccepted, "quote.accepted", OrderSmsTemplate.CUSTOMER_ACTION, true),
+            (NotificationEvent.OrderReady, "order.ready", OrderSmsTemplate.ORDER_READY, false),
+            (NotificationEvent.RequestRejected, "order.rejected", OrderSmsTemplate.ORDER_REJECTED, false)
+        };
+        foreach (var item in events)
+        {
+            var id = Guid.NewGuid().ToString();
+            await Publish(item.Type, id, toAdmin: item.ToAdmin);
+            var noticeKey = item.Key + ":" + id;
+            if (item.Template != OrderSmsTemplate.ORDER_READY)
+                checks.Check(await Count(filter+" AND q.Channel='sms' AND q.Purpose='fallback' AND q.Attempts=0", noticeKey) == 1,
+                    "template uses delayed fallback: " + item.Key);
+            var previous = channels.Sms.Messages.Count;
+            await Drain(); await Due(noticeKey); await Drain();
+            checks.Check(channels.Sms.Messages.Count == previous + 1 &&
+                channels.Sms.Messages.Last().Sms == new OrderSms(item.Template, trackingCode) &&
+                channels.Sms.Messages.Last().Address == (item.ToAdmin ? OrderWorkflowFixtures.OtherPhone : OrderWorkflowFixtures.Phone),
+                "SQL outbox selects the role, template and persisted order code for " + item.Key);
+        }
         channels.Push.Next=DeliveryOutcome.Accepted;
 
         var interruptedId = Guid.NewGuid().ToString();

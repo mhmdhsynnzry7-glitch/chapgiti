@@ -79,13 +79,15 @@ export async function smartNotificationUi(customer, admin, base, check) {
   const policy={pushEnabled:false,smsEnabled:false,orderEnabled:true,supportEnabled:true,waitMinutes:15,dailyPushLimit:500,dailySmsLimit:30,adminPhone:null,smsEvents:[]};
   await admin.route("**/api/admin/notifications/settings", route=>{
     if(route.request().method()==="PUT") saved=route.request().postDataJSON();
-    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:false,report:[]}});
+    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:false,smsTestAvailable:false,report:[]}});
   });
   await admin.goto(base+"/admin/notification-settings");
   await admin.getByRole("heading",{name:"مدیریت اعلان‌ها"}).waitFor();
   await admin.getByLabel("ارسال پوشفا").check();
+  await admin.getByLabel("تأیید قیمت توسط مشتری", {exact:true}).check();
+  await admin.getByLabel("رد درخواست چاپ", {exact:true}).check();
   await admin.getByLabel("مهلت بررسی تحویل پوش (دقیقه)").fill("25");
   await button(admin,"ذخیرهٔ سیاست اعلان").click();
   await admin.getByText("سیاست اعلان‌ها ذخیره شد.").waitFor();
-  check(saved?.pushEnabled && saved.waitMinutes===25 && await button(admin,"آزمون پیامک مدیر").isDisabled(),"admin policy persists and self-test requires a verified configured destination");
+  check(saved?.pushEnabled && saved.waitMinutes===25 && saved.smsEvents.includes('quote.accepted') && saved.smsEvents.includes('order.rejected') && await button(admin,"آزمون پیامک مدیر").isDisabled(),"admin policy persists and self-test requires a verified configured destination");
 }

@@ -23,6 +23,7 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         if (PresenceProbeKey != null) app.Configuration["Site:TrustProxy"] = origin != Origin ? "true" : "false";
     }
     public IServiceProvider Services=>app.Services;
+    public void ConfigureSmsTestOrder(string? code) => app.Configuration["NOTIFICATIONS_SMS_TEST_ORDER_CODE"] = code;
     public HttpClient Client(CookieContainer? cookies=null) {
         var client=new HttpClient(new HttpClientHandler { UseCookies=true,CookieContainer=cookies??new() }) { BaseAddress=new Uri(Origin) };
         client.DefaultRequestHeaders.Add("Origin",Origin);return client;

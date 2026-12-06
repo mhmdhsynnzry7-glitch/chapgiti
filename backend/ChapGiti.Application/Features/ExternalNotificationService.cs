@@ -68,6 +68,7 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             c.Simulated,
             c.PushAvailable,
             c.SmsAvailable,
+            c.SmsTestAvailable,
             hasVerifiedAdminPhone = c.VerifiedAdminPhone != null,
             report = await management.Report()
         });

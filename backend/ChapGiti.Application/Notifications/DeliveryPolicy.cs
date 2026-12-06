@@ -20,7 +20,7 @@ public sealed record DeliveryPolicy
         get; init;
     }
     public string[] SmsEvents { get; init; } = [.. EligibleSmsEvents];
-    public static readonly string[] EligibleSmsEvents = ["order.created", "quote.issued", "order.information_requested", "order.correction_requested", "order.terms_issued", "order.ready"];
+    public static IReadOnlyCollection<string> EligibleSmsEvents => OrderSmsTemplates.Events;
 
     public void Validate(string? verifiedPhone)
     {
@@ -43,7 +43,7 @@ public enum DeliveryOutcome
 }
 
 public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Receipt = null, string? ErrorCode = null);
-public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId);
+public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId, OrderSms? Sms = null);
 
 public interface INotificationTransport
 {
@@ -66,7 +66,7 @@ public interface INotificationBrowser
     string? BrowserHash(bool create);
 }
 
-public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone);
+public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false);
 
 public interface INotificationManagement
 {

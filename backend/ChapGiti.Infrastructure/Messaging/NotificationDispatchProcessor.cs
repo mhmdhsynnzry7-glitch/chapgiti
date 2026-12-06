@@ -58,10 +58,12 @@ internal sealed partial class NotificationDeliveryStore
         string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
         string? address = device?.SubscriberId.ToString("D");
         SupportTarget? support = null;
+        OrderSms? sms = null;
         if (notice != null)
         {
             var owner = new NotificationRecipient(notice.RecipientKind, notice.CustomerId ?? notice.AdminEmail!);
-            if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && (notice.EntityKind == "ticket" || policy.SmsPurpose(notice.EventType) != job.Purpose)))
+            var template = job.Channel == "sms" && notice.EntityKind == "order" ? OrderSmsTemplates.For(notice.EventType, owner.Kind) : null;
+            if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && (template == null || policy.SmsPurpose(notice.EventType) != job.Purpose)))
                 return await End("POLICY_CHANGED");
             if (session != null && (owner.Kind == "admin" ? session.LegacyAdminEmail != owner.Id : session.CustomerId != owner.Id))
                 return await End("RECIPIENT_CHANGED");
@@ -71,9 +73,11 @@ internal sealed partial class NotificationDeliveryStore
                 return await End("ALREADY_READ");
             if (notice.EntityKind == "order")
             {
-                var order = await db.Context.Orders.AsNoTracking().Where(o => o.Id == notice.EntityId).Select(o => new { o.Version, o.CustomerId, o.Status }).SingleOrDefaultAsync();
+                var order = await db.Context.Orders.AsNoTracking().Where(o => o.Id == notice.EntityId).Select(o => new { o.Version, o.CustomerId, o.Code }).SingleOrDefaultAsync();
                 if (order == null || (owner.Kind == "customer" && order.CustomerId != owner.Id) || order.Version != job.OrderVersion)
                     return await End("ORDER_CHANGED");
+                if (template is { } orderTemplate)
+                    sms = new(orderTemplate, order.Code);
                 if (job.Purpose == "fallback" && await db.Context.OrderViews.AnyAsync(v => v.OrderId == notice.EntityId && v.SeenThroughSequence >= notice.Sequence &&
                     (owner.Kind == "admin" ? v.AdminEmail == owner.Id : v.CustomerId == owner.Id)))
                     return await End("ORDER_VIEWED");
@@ -119,7 +123,12 @@ internal sealed partial class NotificationDeliveryStore
         else if (job.Purpose == "test" && session?.LegacyAdminEmail != null)
         {
             if (job.Channel == "sms")
+            {
                 address = VerifiedAdmin(policy);
+                var trackingCode = await VerifiedTestOrderCode();
+                if (trackingCode == null) return await End("SMS_TEST_ORDER_UNAVAILABLE");
+                sms = new(OrderSmsTemplate.ORDER_CREATED, trackingCode);
+            }
         }
         else
             return await End("INVALID_TARGET");
@@ -134,7 +143,7 @@ internal sealed partial class NotificationDeliveryStore
         job.StartedAt = now;
         job.DueAt = now.AddMinutes(2);
         await db.Context.SaveChangesAsync();
-        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString())), support);
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms), support);
     });
 
     private async Task<string?> SupportGate(SupportTarget target)
@@ -168,6 +177,9 @@ internal sealed partial class NotificationDeliveryStore
         });
         return false;
     }
+
+    private Task<string?> VerifiedTestOrderCode() =>
+        db.Context.Orders.AsNoTracking().Where(o => o.Code == channels.SmsTestOrderCode).Select(o => o.Code).SingleOrDefaultAsync();
 
     private string? VerifiedAdmin(DeliveryPolicy p) => p.AdminPhone == channels.VerifiedPhone ? p.AdminPhone : null;
 

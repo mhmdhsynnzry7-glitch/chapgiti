@@ -14,6 +14,15 @@ if (expected && path.resolve(expected).toLowerCase() !== path.resolve(process.en
 if (!process.env.SQLSERVER_CONNECTION_STRING && !process.env.ConnectionStrings__SqlServer)
   throw new Error("Set SQLSERVER_CONNECTION_STRING for production.");
 await cli(["--check"],environment(false));
-if (process.env.SMS_ENABLED === "true" && (!process.env.MELIPAYAMAK_USERNAME || !process.env.MELIPAYAMAK_PASSWORD || !(process.env.MELIPAYAMAK_FROM || process.env.MELIPAYAMAK_BODY_ID)))
-  throw new Error("SMS is enabled but configuration is incomplete.");
+if (process.env.SMS_ENABLED === "true") {
+  const consoleKey = process.env.MELIPAYAMAK_CONSOLE_API_KEY?.trim() ?? "";
+  if (!/^[a-zA-Z0-9_-]{16,256}$/.test(consoleKey))
+    throw new Error("Set MELIPAYAMAK_CONSOLE_API_KEY for Console Shared SMS.");
+  for (const template of ["ORDER_CREATED", "QUOTE_ISSUED", "CORRECTION_REQUESTED", "TERMS_ISSUED", "CUSTOMER_ACTION", "ORDER_READY", "ORDER_REJECTED"]) {
+    const key = "MELIPAYAMAK_BODY_ID_" + template;
+    const value = process.env[key] ?? "";
+    if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 2147483647)
+      throw new Error("Set a valid positive integer for " + key + ".");
+  }
+}
 console.log("Production SQL Server, ASP.NET Core and admin account verified.");

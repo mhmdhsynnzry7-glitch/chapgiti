@@ -120,7 +120,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
                     .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "cancelled").SetProperty(q => q.ErrorCode, "COALESCED"));
             await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now + SupportPresencePolicy.BurstWindow : now, now.AddHours(24), version);
         }
-        var sms = support ? null : policy.SmsPurpose(item.EventType);
+        var sms = support || OrderSmsTemplates.For(item.EventType, n.Recipient.Kind) == null ? null : policy.SmsPurpose(item.EventType);
         if (channels.Sms && sms != null && (n.Recipient.Kind == "customer" || policy.AdminPhone != null && policy.AdminPhone == channels.VerifiedPhone))
             await Queue(item.Id, null, null, "sms", sms, item.Id + "/sms", sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
     }
@@ -136,7 +136,8 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             if (!channels.Push || !settings.PushEnabled || device == null || !await Active(new("admin", identity.LegacyAdminEmail)).AnyAsync(d => d.Id == device))
                 throw Unavailable();
         }
-        else if (channel != "sms" || device != null || !channels.Sms || !settings.SmsEnabled || settings.AdminPhone == null || settings.AdminPhone != channels.VerifiedPhone)
+        else if (channel != "sms" || device != null || !Configuration.SmsTestAvailable || !settings.SmsEnabled ||
+            VerifiedAdmin(settings) == null || await VerifiedTestOrderCode() == null)
             throw Unavailable();
         await Queue(null, device, sessionId, channel, "test", "test/" + Guid.NewGuid(), Now, Now.AddMinutes(10), null);
         return true;

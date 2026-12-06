@@ -54,10 +54,8 @@ DATA_DIR=C:/Naghsh/data
 TRUST_IIS_PROXY=true
 INDEXING_ENABLED=false
 SMS_ENABLED=false
-# MELIPAYAMAK_USERNAME (configure privately when enabling SMS)
-# MELIPAYAMAK_PASSWORD (configure privately when enabling SMS)
-# MELIPAYAMAK_FROM (configure privately when enabling SMS)
-# MELIPAYAMAK_BODY_ID (configure privately when enabling SMS)
+# MELIPAYAMAK_CONSOLE_API_KEY (configure privately)
+# MELIPAYAMAK_BODY_ID_* (copy the seven approved IDs from production.env.example)
 ```
 
 فایل شامل رمزهای احتمالی است؛ آن را در Git ثبت نکنید.

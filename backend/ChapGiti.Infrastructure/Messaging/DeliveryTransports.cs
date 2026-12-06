@@ -153,36 +153,3 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
         return DateTimeOffset.TryParse(row["delivered_at"]?.ToString(), out _) ? new(DeliveryOutcome.Delivered, receipt) : new(DeliveryOutcome.Accepted, receipt);
     }
 }
-
-internal sealed class MelipayamakNotificationTransport(HttpClient http, NotificationChannels options) : INotificationTransport
-{
-    public string Channel => "sms";
-    public async Task<DeliveryResult> Send(DeliveryEnvelope m, CancellationToken token)
-    {
-        if (!options.Live || !options.Sms)
-            return new(DeliveryOutcome.Failed, ErrorCode: "SMS_NOT_CONFIGURED");
-        var template = !string.IsNullOrWhiteSpace(options.BodyId);
-        var fields = new Dictionary<string, string> { ["username"] = options.Username!, ["password"] = options.Password!, ["to"] = m.Address };
-        if (template)
-        {
-            fields["bodyId"] = options.BodyId!;
-            fields["text"] = m.Title;
-        }
-        else
-        {
-            fields["from"] = options.From!;
-            fields["text"] = "چاپ گیتی\n" + m.Title + "\n" + m.Body;
-            fields["isFlash"] = "false";
-        }
-        using var content = new FormUrlEncodedContent(fields);
-        using var response = await http.PostAsync("https://rest.payamak-panel.com/api/SendSMS/" + (template ? "BaseServiceNumber" : "SendSMS"), content, token);
-        if ((int)response.StatusCode >= 500)
-            return new(DeliveryOutcome.Unknown, ErrorCode: "SMS_RESPONSE_UNKNOWN");
-        var result = await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken: token);
-        var receipt = result?["Value"]?.ToString();
-        if (response.IsSuccessStatusCode && result?["RetStatus"]?.ToString() == "1" && receipt != null && Regex.IsMatch(receipt, "^[0-9]{10,40}$"))
-            return new(DeliveryOutcome.Accepted, receipt);
-        return result?["RetStatus"] != null && result["RetStatus"]?.ToString() != "1" ? new(DeliveryOutcome.Failed, ErrorCode: "SMS_REJECTED") : new(DeliveryOutcome.Unknown, ErrorCode: "SMS_RECEIPT_UNKNOWN");
-    }
-    public Task<DeliveryResult> Status(string receipt, CancellationToken token) => Task.FromResult(new DeliveryResult(DeliveryOutcome.Unknown, ErrorCode: "SMS_DELIVERY_UNCONFIRMED"));
-}

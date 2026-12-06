@@ -10,7 +10,16 @@ const smsEvents: Record<string, string> = {
   "order.information_requested": "درخواست اطلاعات",
   "order.correction_requested": "درخواست اصلاح فایل",
   "order.terms_issued": "شرایط نهایی",
+  "order.request_edited": "ویرایش درخواست توسط مشتری",
+  "order.information_provided": "ارسال اطلاعات تکمیلی توسط مشتری",
+  "order.correction_submitted": "ارسال فایل اصلاحی توسط مشتری",
+  "quote.accepted": "تأیید قیمت توسط مشتری",
+  "quote.revision_requested": "درخواست اصلاح قیمت توسط مشتری",
+  "quote.declined": "انصراف مشتری",
+  "order.terms_accepted": "تأیید شرایط نهایی توسط مشتری",
+  "order.terms_amendment": "درخواست اصلاح شرایط نهایی توسط مشتری",
   "order.ready": "آمادهٔ تحویل",
+  "order.rejected": "رد درخواست چاپ",
 };
 const states: Record<string, string> = {
   pending: "در صف", sending: "در حال ارسال", retry: "در انتظار تلاش مجدد",
@@ -34,7 +43,7 @@ type DeliveryRow = {
 };
 type Settings = {
   policy: Policy; simulated: boolean; pushAvailable: boolean; smsAvailable: boolean;
-  hasVerifiedAdminPhone: boolean; report: DeliveryRow[];
+  hasVerifiedAdminPhone: boolean; smsTestAvailable: boolean; report: DeliveryRow[];
 };
 
 export default function NotificationSettings() {
@@ -99,7 +108,8 @@ export default function NotificationSettings() {
           <button className="btn btn-primary" disabled={busy}>ذخیرهٔ سیاست اعلان</button>
         </form>
         <NotificationDevices admin />
-        <button type="button" className="btn btn-outline" disabled={busy || !result.smsAvailable || !result.policy.smsEnabled || !result.policy.adminPhone} onClick={() => void act(testSms)}>
+        {result.smsAvailable && result.hasVerifiedAdminPhone && !result.smsTestAvailable && <p>برای آزمون پیامک، کد پیگیری سفارش آزمایشی را در پیکربندی خصوصی ثبت کنید.</p>}
+        <button type="button" className="btn btn-outline" disabled={busy || !result.smsTestAvailable || !result.policy.smsEnabled || !result.policy.adminPhone} onClick={() => void act(testSms)}>
           آزمون پیامک مدیر
         </button>
         <h2>گزارش ۳۰ روز گذشته</h2>

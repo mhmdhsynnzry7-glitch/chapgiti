@@ -21,8 +21,6 @@ export function environment(development=false){
     // Keep host filtering restricted to loopback and the explicitly configured site.
     AllowedHosts:process.env.AllowedHosts||["127.0.0.1","localhost",new URL(process.env.SITE_URL||"http://127.0.0.1:3000").hostname].join(";"),
     Storage__Root:path.resolve(process.env.DATA_DIR||"data"),Sms__Enabled:process.env.SMS_ENABLED||"false",
-    Sms__Username:process.env.MELIPAYAMAK_USERNAME||"",Sms__Password:process.env.MELIPAYAMAK_PASSWORD||"",
-    Sms__From:process.env.MELIPAYAMAK_FROM||"",Sms__BodyId:process.env.MELIPAYAMAK_BODY_ID||"",
     Otp__Enabled:process.env.OTP_ENABLED||"false",
     Otp__VerificationEnabled:process.env.OTP_VERIFICATION_ENABLED??"true",
     Otp__ApiKey:process.env.MELIPAYAMAK_CONSOLE_API_KEY||"",

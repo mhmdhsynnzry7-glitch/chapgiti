@@ -145,14 +145,76 @@ internal static class SmartNotificationScenarios
         check((await provider.Status(receipt, default)).Outcome == DeliveryOutcome.Failed, "confirmed rejection remains distinct from read state");
         handler.Response = StatusRow(receipt, null, "failed").Replace("MESSAGE_REJECTED", "SUBSCRIBER_NOT_FOUND");
         check((await provider.Status(receipt, default)).Outcome == DeliveryOutcome.Failed, "only documented invalid-token delivery codes revoke a device after status polling");
+        await SharedSms(check, config, env, channels, http, handler);
+    }
+
+    private static async Task SharedSms(Action<bool, string> check, IConfiguration config, TestEnvironment env,
+        NotificationChannels channels, HttpClient http, ProviderHandler handler)
+    {
+        const string fixtureKey = "fixture-console-shared-key";
+        const string trackingCode = "CG-AXYZ4-BXYZ5";
+        const string receiptId = "9007199254740993";
+        var bodyIds = new Dictionary<OrderSmsTemplate, int>
+        {
+            [OrderSmsTemplate.ORDER_CREATED] = 604936,
+            [OrderSmsTemplate.QUOTE_ISSUED] = 604937,
+            [OrderSmsTemplate.CORRECTION_REQUESTED] = 604939,
+            [OrderSmsTemplate.TERMS_ISSUED] = 604940,
+            [OrderSmsTemplate.CUSTOMER_ACTION] = 604941,
+            [OrderSmsTemplate.ORDER_READY] = 604942,
+            [OrderSmsTemplate.ORDER_REJECTED] = 604943,
+        };
+        foreach (var (template, id) in bodyIds)
+            config["MELIPAYAMAK_BODY_ID_" + template] = id.ToString();
         config["Sms:Enabled"] = "true";
         config["Otp:ApiKey"] = "otp-fixture-only";
         check(!channels.Sms, "OTP credential cannot enable informational SMS");
-        config["Sms:Username"] = "fixture"; config["Sms:Password"] = "fixture-only"; config["Sms:From"] = "fixture-line";
+        config["MELIPAYAMAK_CONSOLE_API_KEY"] = fixtureKey;
         var sms = new MelipayamakNotificationTransport(http, channels);
-        handler.Response = """{"RetStatus":1,"Value":"123456789012"}""";
-        check((await sms.Send(envelope, default)).Outcome == DeliveryOutcome.Accepted && handler.Url!.EndsWith("/SendSMS/SendSMS") && !handler.Body!.Contains("otp-fixture"), "mocked informational SMS uses a distinct standard transport");
-        handler.Response = """{"RetStatus":0,"Value":"0"}""";
-        check((await sms.Send(envelope, default)).Outcome == DeliveryOutcome.Failed, "explicit informational provider rejection is recorded");
+        var envelope = new DeliveryEnvelope("09100000001", "private title", "private body", "/account/orders/fixture", "fixture");
+        var withTemplate = envelope with { Sms = new(OrderSmsTemplate.QUOTE_ISSUED, trackingCode) };
+        var before = handler.Requests;
+        check((await sms.Send(envelope, default)).Outcome == DeliveryOutcome.Failed && handler.Requests == before, "SMS without an approved order template and code makes no HTTP request");
+        check((await sms.Send(withTemplate with { Address = "invalid" }, default)).Outcome == DeliveryOutcome.Failed && handler.Requests == before, "invalid destination makes no HTTP request");
+        check((await sms.Send(withTemplate with { Sms = new(OrderSmsTemplate.QUOTE_ISSUED, "") }, default)).Outcome == DeliveryOutcome.Failed && handler.Requests == before, "missing order code makes no HTTP request");
+        config["MELIPAYAMAK_BODY_ID_TERMS_ISSUED"] = "invalid";
+        check(!channels.Sms && (await sms.Send(withTemplate, default)).Outcome == DeliveryOutcome.Failed && handler.Requests == before, "incomplete seven-template configuration disables live SMS");
+        config["MELIPAYAMAK_BODY_ID_TERMS_ISSUED"] = bodyIds[OrderSmsTemplate.TERMS_ISSUED].ToString();
+        env.EnvironmentName = "Development";
+        check((await sms.Send(withTemplate, default)).Outcome == DeliveryOutcome.Failed && handler.Requests == before, "development never posts to Console Shared");
+        env.EnvironmentName = "Production";
+
+        handler.Response = """{"recId":9007199254740993,"status":""}""";
+        foreach (var (template, bodyId) in bodyIds)
+        {
+            var sent = await sms.Send(envelope with { Sms = new(template, trackingCode) }, default);
+            var request = JsonNode.Parse(handler.Body!)!.AsObject();
+            check(sent == new DeliveryResult(DeliveryOutcome.Accepted, receiptId) &&
+                handler.Method == HttpMethod.Post && handler.Url == "https://console.melipayamak.com/api/send/shared/" + fixtureKey &&
+                request.Count == 3 && request["bodyId"]!.GetValue<int>() == bodyId &&
+                request["to"]!.ToString() == envelope.Address && request["args"]!.AsArray().Single()!.ToString() == trackingCode,
+                "Console Shared sends only destination, configured Body ID and actual order code for " + template);
+        }
+        config["MELIPAYAMAK_BODY_ID_QUOTE_ISSUED"] = "123456";
+        handler.Response = """{"recId":"9007199254740993","status":"accepted"}""";
+        check((await sms.Send(withTemplate, default)).Receipt == receiptId &&
+            JsonNode.Parse(handler.Body!)!["bodyId"]!.GetValue<int>() == 123456,
+            "body ID is configurable and a string receipt is preserved without reinterpreting status text");
+        handler.Status = HttpStatusCode.BadRequest;
+        handler.Response = """{"status":"کلید کنسول معتبر نیست"}""";
+        check(await sms.Send(withTemplate, default) == new DeliveryResult(DeliveryOutcome.Failed, ErrorCode: "SMS_REJECTED"),
+            "documented refusal reports a sanitized error");
+        handler.Status = HttpStatusCode.ServiceUnavailable;
+        check((await sms.Send(withTemplate, default)).Outcome == DeliveryOutcome.Unknown, "ambiguous SMS outage does not authorize retries");
+        handler.Status = HttpStatusCode.OK;
+        foreach (var body in new[] { """{"status":"no receipt"}""", """{"recId":-1}""", """{"recId":"0"}""", """{"recId":12.5}""", "<html>console</html>", "[]" })
+        {
+            handler.Response = body;
+            check((await sms.Send(withTemplate, default)).Outcome == DeliveryOutcome.Unknown, "unconfirmed response is not accepted or retried");
+        }
+        check((await sms.Status(receiptId, default)).Outcome == DeliveryOutcome.Unknown, "provider acceptance does not confirm handset delivery");
+        check(OrderSmsTemplates.For("order.request_edited", "customer") == null &&
+            OrderSmsTemplates.For("order.request_edited", "admin") == OrderSmsTemplate.CUSTOMER_ACTION &&
+            OrderSmsTemplates.For("order.correction_requested", "admin") == null, "template routing validates event and recipient role together");
     }
 }
