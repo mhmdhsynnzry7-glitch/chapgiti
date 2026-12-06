@@ -36,7 +36,7 @@ Copy-Item -LiteralPath .env.example -Destination .env.local
 | `TRUST_IIS_PROXY`، `ALLOW_HTTP`، `INDEXING_ENABLED` | رفتار پراکسی، HTTP و نمایه‌سازی سایت. الگوی توسعه برای loopback تنظیم شده است. |
 | `SMS_ENABLED`، `OTP_ENABLED`، `OTP_VERIFICATION_ENABLED`، `OTP_CODE_LENGTH`، `OTP_LIFETIME_SECONDS` | در نمونه، ارسال غیرفعال و اعتبارسنجی واقعی انتخاب شده است. ثبت‌نام و بازیابی با پیامک واقعی به تنظیم خصوصی سرویس نیاز دارند. کد چهاررقمی و اعتبار آن ۱۲۰ ثانیه است. |
 | `MELIPAYAMAK_CONSOLE_API_KEY` | کلید خصوصی API کنسول ملی‌پیامک برای OTP تولیدشده توسط ارائه‌دهنده. |
-| `MELIPAYAMAK_BODY_ID_*` | هفت شناسهٔ الگوی پیامک سفارش. کلید کنسول از `MELIPAYAMAK_CONSOLE_API_KEY` در تنظیمات خصوصی بک‌اند خوانده می‌شود. |
+| `MELIPAYAMAK_BODY_ID_*` | هفت شناسهٔ الگوی پیامک سفارش. کلید پیامک سفارش از `MELIPAYAMAK_NOTIFICATION_API_KEY` در تنظیمات خصوصی بک‌اند خوانده می‌شود. |
 
 پس از آماده‌شدن دیتابیس، تاریخچه و حساب مدیر، از ریشه اجرا کنید.
 

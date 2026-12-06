@@ -66,7 +66,8 @@ public interface INotificationBrowser
     string? BrowserHash(bool create);
 }
 
-public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false);
+public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false,
+    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null);
 
 public interface INotificationManagement
 {
@@ -81,5 +82,5 @@ public interface INotificationManagement
     Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof);
     Task<bool> Revoke(NotificationRecipient recipient, Guid deviceId);
     Task TestAdmin(string sessionId, string channel, Guid? deviceId);
-    Task<object> Report();
+    Task<object> Report(bool today = false);
 }

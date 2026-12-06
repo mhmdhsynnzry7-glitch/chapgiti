@@ -15,11 +15,28 @@ const smsEvents: Record<string, string> = {
   "order.correction_submitted": "ارسال فایل اصلاحی توسط مشتری",
   "quote.accepted": "تأیید قیمت توسط مشتری",
   "quote.revision_requested": "درخواست اصلاح قیمت توسط مشتری",
-  "quote.declined": "انصراف مشتری",
   "order.terms_accepted": "تأیید شرایط نهایی توسط مشتری",
   "order.terms_amendment": "درخواست اصلاح شرایط نهایی توسط مشتری",
   "order.ready": "آمادهٔ تحویل",
   "order.rejected": "رد درخواست چاپ",
+};
+const templateNames: Record<string, string> = {
+  NEW_ORDER: "سفارش جدید", QUOTE: "پیشنهاد قیمت", CORRECTION: "درخواست اصلاح",
+  FINAL_TERMS: "شرایط نهایی", CUSTOMER_ACTION: "اقدام جدید مشتری",
+  ORDER_READY: "آمادهٔ تحویل", ORDER_REJECTED: "رد درخواست چاپ",
+};
+const deliveryErrors: Record<string, string> = {
+  SMS_CONTRACT_SUPERSEDED: "کار ثبت‌شده با تنظیمات یا قرارداد قبلی پیامک",
+  SMS_REJECTED: "رد درخواست توسط ملی‌پیامک",
+  SMS_TARGET_INVALID: "شماره یا کد پیگیری نامعتبر",
+  SMS_RESPONSE_UNKNOWN: "پاسخ قطعی از ملی‌پیامک دریافت نشد",
+  SMS_RECEIPT_UNKNOWN: "رسید معتبر ملی‌پیامک دریافت نشد",
+  ORDER_CHANGED: "وضعیت یا نسخهٔ سفارش تغییر کرده است",
+  ALREADY_READ: "اعلان خوانده شده است",
+  ORDER_VIEWED: "جزئیات به‌روز سفارش مشاهده شده است",
+  PUSH_DELIVERED: "پوش به یکی از دستگاه‌ها تحویل شده است",
+  DAILY_LIMIT: "سقف روزانهٔ ارسال تکمیل شده است",
+  EXPIRED: "کار ارسال منقضی شده است",
 };
 const states: Record<string, string> = {
   pending: "در صف", sending: "در حال ارسال", retry: "در انتظار تلاش مجدد",
@@ -39,11 +56,12 @@ type Policy = {
 };
 type DeliveryRow = {
   channel: string; state: string; errorCode: string | null; count: number;
-  accepted: number; delivered: number; read: number; estimatedCredits: number | null;
+  attempted: number; accepted: number; delivered: number; read: number; estimatedCredits: number | null;
 };
 type Settings = {
   policy: Policy; simulated: boolean; pushAvailable: boolean; smsAvailable: boolean;
-  hasVerifiedAdminPhone: boolean; smsTestAvailable: boolean; report: DeliveryRow[];
+  hasVerifiedAdminPhone: boolean; smsTestAvailable: boolean; smsTemplates: Record<string, boolean> | null;
+  report: DeliveryRow[]; reportToday: DeliveryRow[];
 };
 
 export default function NotificationSettings() {
@@ -86,6 +104,10 @@ export default function NotificationSettings() {
       <p role="status">{message}</p>
       {result && policy && <>
         <p>{result.simulated ? "محیط شبیه‌سازی‌شده" : "وضعیت پیکربندی سرور"} · پوشفا {result.pushAvailable ? "آماده" : "غیرفعال"} · ملی‌پیامک {result.smsAvailable ? "آماده" : "غیرفعال"}</p>
+        <h2>وضعیت الگوهای پیامک</h2>
+        <ul>{Object.entries(templateNames).map(([key, label]) => (
+          <li key={key}>{label} · {result.smsTemplates?.[key] ? "شناسه تنظیم شده" : "شناسه تنظیم نشده"}</li>
+        ))}</ul>
         <form className="form-grid" onSubmit={event => { event.preventDefault(); void act(save); }}>
           {toggles.map(([key, label]) => (
             <label key={key}><input type="checkbox" checked={policy[key]} onChange={event => setPolicy({ ...policy, [key]: event.target.checked })} /> {label}</label>
@@ -112,7 +134,13 @@ export default function NotificationSettings() {
         <button type="button" className="btn btn-outline" disabled={busy || !result.smsTestAvailable || !result.policy.smsEnabled || !result.policy.adminPhone} onClick={() => void act(testSms)}>
           آزمون پیامک مدیر
         </button>
-        <h2>گزارش ۳۰ روز گذشته</h2>
+        <h2>ارسال‌های امروز و ۳۰ روز گذشته</h2>
+        <p>روز گزارش از نیمه‌شب UTC شروع می‌شود.</p>
+        <ul>{["push", "sms"].map(channel => {
+          const attempts = (rows: DeliveryRow[]) => rows.filter(row => row.channel === channel)
+            .reduce((sum, row) => sum + row.attempted, 0).toLocaleString("fa-IR");
+          return <li key={channel}>{channel === "push" ? "پوش" : "پیامک"} · امروز {attempts(result.reportToday ?? [])} · ۳۰ روز {attempts(result.report)}</li>;
+        })}</ul>
         <p>برآورد اعتبار از تعداد ارسال‌های پذیرفته‌شده و نرخ تنظیم‌شدهٔ هر ارسال به دست می‌آید. مبلغ قطعی در پنل سرویس ثبت می‌شود.</p>
         {result.report.length === 0 ? <p>ارسالی ثبت نشده است.</p> : (
           <div className="table-scroll"><table>
@@ -121,7 +149,7 @@ export default function NotificationSettings() {
               <tr key={row.channel + row.state + row.errorCode}>
                 <td>{row.channel === "push" ? "پوش" : "پیامک"}</td><td>{states[row.state]}</td>
                 {[row.count, row.accepted, row.delivered, row.read].map((n, i) => <td key={i}>{n.toLocaleString("fa-IR")}</td>)}
-                <td>{row.estimatedCredits?.toLocaleString("fa-IR") ?? "نامشخص"}</td><td>{row.errorCode || "—"}</td>
+                <td>{row.estimatedCredits?.toLocaleString("fa-IR") ?? "نامشخص"}</td><td>{row.errorCode ? deliveryErrors[row.errorCode] ?? row.errorCode : "—"}</td>
               </tr>
             ))}</tbody>
           </table></div>

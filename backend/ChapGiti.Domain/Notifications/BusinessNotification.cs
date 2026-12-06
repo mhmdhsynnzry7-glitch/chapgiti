@@ -10,4 +10,4 @@ public enum NotificationEvent
 }
 
 public sealed record BusinessNotification(NotificationEvent Type, string EventId, string EntityId,
-    string? CustomerId, bool ToAdministrators = false);
+    string? CustomerId, bool ToAdministrators = false, bool RequiresNewQuote = false);

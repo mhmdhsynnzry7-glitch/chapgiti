@@ -54,7 +54,8 @@ DATA_DIR=C:/Naghsh/data
 TRUST_IIS_PROXY=true
 INDEXING_ENABLED=false
 SMS_ENABLED=false
-# MELIPAYAMAK_CONSOLE_API_KEY (configure privately)
+# MELIPAYAMAK_CONSOLE_API_KEY (OTP only, configure privately)
+# MELIPAYAMAK_NOTIFICATION_API_KEY (Console Shared, configure privately)
 # MELIPAYAMAK_BODY_ID_* (copy the seven approved IDs from production.env.example)
 ```
 

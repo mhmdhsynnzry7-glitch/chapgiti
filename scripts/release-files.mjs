@@ -14,6 +14,7 @@ export function allowedReleaseFile(file, {source = false} = {}) {
   if (parts.some(part => privateDirectories.has(part.toLowerCase()))) return false;
   if (source && parts.some(part => generatedDirectories.has(part.toLowerCase()))) return false;
   if (source && (parts.some(part => part.toLowerCase() === "data") || /(?:^|\/)properties\/launchsettings\.json$/i.test(parts.join("/")))) return false;
+  if (name === "pushfa-messaging-sw.js") return false; // Installed and verified per service after extracting the archive.
   if (name.startsWith(".env") && name !== ".env.example") return false;
   if (name.startsWith(".dev.vars") || /^appsettings\.(?:local|production)(?:\..+)?\.json$/i.test(name)) return false;
   if (!source && name === "appsettings.development.json") return false;

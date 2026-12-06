@@ -96,11 +96,11 @@ internal static class SmartNotificationAcceptance
         await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" });
         await Drain();
         checks.Check(channels.Sms.Messages.Single() is { } testSms && testSms.Address == OrderWorkflowFixtures.OtherPhone &&
-            testSms.Sms == new OrderSms(OrderSmsTemplate.ORDER_CREATED, trackingCode), "admin self-test uses the real configured order code and verified destination");
+            testSms.Sms == new OrderSms(OrderSmsTemplate.NEW_ORDER, trackingCode), "admin self-test uses the real configured order code and verified destination");
         using (var forged = await guest.PostAsync("/api/notifications/boomerang", null))
             checks.Check((int)forged.StatusCode == 404, "public callback cannot trigger a fallback SMS");
 
-        async Task Publish(NotificationEvent type, string eventId, bool rollback = false, bool toAdmin = false)
+        async Task Publish(NotificationEvent type, string eventId, bool rollback = false, bool toAdmin = false, bool requiresNewQuote = false)
         {
             await using var scope = host.Services.CreateAsyncScope();
             var store = scope.ServiceProvider.GetRequiredService<SqlStore>();
@@ -108,7 +108,7 @@ internal static class SmartNotificationAcceptance
             var publisher = scope.ServiceProvider.GetRequiredService<NotificationPublisher>();
             try {
                 await store.Transaction(async () => {
-                    await publisher.Publish(new(type,eventId,order,fixtures.Owner, ToAdministrators: toAdmin));
+                    await publisher.Publish(new(type,eventId,order,fixtures.Owner, ToAdministrators: toAdmin, RequiresNewQuote: requiresNewQuote));
                     if (rollback) throw new OperationCanceledException("Synthetic rollback");
                     return true;
                 });
@@ -139,10 +139,10 @@ internal static class SmartNotificationAcceptance
         channels.Push.Next=DeliveryOutcome.Failed;
         var events = new (NotificationEvent Type, string Key, OrderSmsTemplate Template, bool ToAdmin)[]
         {
-            (NotificationEvent.RequestCreated, "order.created", OrderSmsTemplate.ORDER_CREATED, true),
-            (NotificationEvent.QuoteIssued, "quote.issued", OrderSmsTemplate.QUOTE_ISSUED, false),
-            (NotificationEvent.CorrectionRequested, "order.correction_requested", OrderSmsTemplate.CORRECTION_REQUESTED, false),
-            (NotificationEvent.DeliveryTermsIssued, "order.terms_issued", OrderSmsTemplate.TERMS_ISSUED, false),
+            (NotificationEvent.RequestCreated, "order.created", OrderSmsTemplate.NEW_ORDER, true),
+            (NotificationEvent.QuoteIssued, "quote.issued", OrderSmsTemplate.QUOTE, false),
+            (NotificationEvent.CorrectionRequested, "order.correction_requested", OrderSmsTemplate.CORRECTION, false),
+            (NotificationEvent.DeliveryTermsIssued, "order.terms_issued", OrderSmsTemplate.FINAL_TERMS, false),
             (NotificationEvent.QuoteAccepted, "quote.accepted", OrderSmsTemplate.CUSTOMER_ACTION, true),
             (NotificationEvent.OrderReady, "order.ready", OrderSmsTemplate.ORDER_READY, false),
             (NotificationEvent.RequestRejected, "order.rejected", OrderSmsTemplate.ORDER_REJECTED, false)
@@ -163,6 +163,49 @@ internal static class SmartNotificationAcceptance
                 "SQL outbox selects the role, template and persisted order code for " + item.Key);
         }
         channels.Push.Next=DeliveryOutcome.Accepted;
+
+        var beforeLegacy = channels.Sms.Messages.Count;
+        var legacySms = Guid.NewGuid().ToString();
+        await Publish(NotificationEvent.QuoteIssued, legacySms);
+        var legacyKey = "quote.issued:" + legacySms;
+        await database.Write("UPDATE q SET DispatchKey=CONCAT('legacy/', DispatchKey) FROM dbo.Notification_Outbox q WHERE q.Channel='sms' AND " + filter, legacyKey);
+        await Due(legacyKey); await Drain();
+        checks.Check(await Count(filter+" AND q.ErrorCode='SMS_CONTRACT_SUPERSEDED' AND q.Attempts=0", legacyKey) == 1 &&
+            channels.Sms.Messages.Count == beforeLegacy, "legacy pending SMS is quarantined without an external attempt or removal");
+
+        var decline = Guid.NewGuid().ToString();
+        await Publish(NotificationEvent.QuoteDeclined, decline, toAdmin: true);
+        checks.Check(await Count(filter+" AND q.Channel='sms'", "quote.declined:"+decline) == 0 &&
+            await Count(filter+" AND q.Channel='push'", "quote.declined:"+decline) == 1, "customer decline keeps the administrator push and never uses an SMS template");
+        var correctionRejected = Guid.NewGuid().ToString();
+        await Publish(NotificationEvent.CorrectionRejected, correctionRejected);
+        checks.Check(await Count(filter+" AND q.Channel='sms'", "order.correction_rejected:"+correctionRejected) == 0,
+            "a rejected correction without a newly submitted request does not ask the customer to upload to a closed cycle");
+        var minorEdit = Guid.NewGuid().ToString();
+        var materialEdit = Guid.NewGuid().ToString();
+        await Publish(NotificationEvent.RequestEdited, minorEdit, toAdmin: true);
+        await Publish(NotificationEvent.RequestEdited, materialEdit, toAdmin: true, requiresNewQuote: true);
+        checks.Check(await Count(filter+" AND q.Channel='sms'", "order.request_edited:"+minorEdit) == 0 &&
+            await Count(filter+" AND q.Channel='sms'", "order.request_edited:"+materialEdit) == 1, "edit SMS is queued only when a live quote must be replaced");
+
+        channels.Push.Next = DeliveryOutcome.Failed;
+        await Drain();
+        var readRace = Guid.NewGuid().ToString();
+        var readKey = "quote.issued:" + readRace;
+        await Publish(NotificationEvent.QuoteIssued, readRace);
+        await Drain(); await Due(readKey);
+        await using (var reserved = host.Services.CreateAsyncScope())
+        {
+            var store = reserved.ServiceProvider.GetRequiredService<NotificationDeliveryStore>();
+            var work = await store.Reserve();
+            checks.Check(work?.Order is { Purpose: "fallback" }, "SQL worker claims the intended fallback after definite push failures");
+            var notice = (await database.Read("SELECT id FROM dbo.Notifications WHERE dedupe_key=@p0", readKey))!.Str("id");
+            await checks.Request(customer, "POST", "customer/notifications/"+notice+"/read");
+            checks.Check(!await store.CanSend(work!) && await Count(filter+" AND q.ErrorCode='ALREADY_READ' AND q.Attempts=0", readKey) == 1,
+                "read receipt after reservation still prevents a fallback transport call");
+        }
+        channels.Push.Next=DeliveryOutcome.Accepted;
+        await Drain();
 
         var interruptedId = Guid.NewGuid().ToString();
         var interruptedKey = "order.printing:" + interruptedId;
@@ -240,5 +283,7 @@ internal static class SmartNotificationAcceptance
         checks.Check(await Count(filter+" AND q.Channel='push'","quote.issued:"+absence)==0 && await Count(filter+" AND q.Channel='sms' AND q.State='accepted'","quote.issued:"+absence)==1, "no active device routes actionable notification directly to SMS");
         var report=await checks.Request(admin,"GET","admin/notifications/settings");
         checks.Check(report["report"]!.AsArray().Count>0, "administrator receives persisted grouped delivery statistics");
+        checks.Check(report["reportToday"]!.AsArray().Any(row => row!["channel"]!.ToString() == "sms" && row["attempted"]!.GetValue<int>() > 0) &&
+            report["smsTemplates"]!.AsObject().Count == 7, "admin gets daily dispatch figures and seven readiness flags without credentials");
     }
 }

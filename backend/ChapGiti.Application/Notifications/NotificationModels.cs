@@ -4,7 +4,7 @@ public sealed record NotificationRecipient(string Kind, string Id);
 public sealed record NotificationItem(string Id, string EventType, string EntityKind, string EntityId,
     string Title, string Body, string TargetPath, string CreatedAt, string? ReadAt, string? OrderCode = null);
 public sealed record NotificationSummary(long UnreadCount, long LatestSequence);
-public sealed record StoredNotification(NotificationRecipient Recipient, NotificationItem Item, string DedupeKey);
+public sealed record StoredNotification(NotificationRecipient Recipient, NotificationItem Item, string DedupeKey, bool SmsEligible = true);
 
 public static class NotificationTargets
 {

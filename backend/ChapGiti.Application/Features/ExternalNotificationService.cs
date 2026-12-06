@@ -20,6 +20,7 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             devices = await management.Devices(actor.Owner, browser.BrowserHash(false)),
             available = config.PushAvailable && policy.PushEnabled,
             simulated = config.Simulated,
+            testAllowed = admin && config.DeviceTestAllowed,
             publicKey = config.PushAvailable && policy.PushEnabled && !config.Simulated ? config.PublicKey : null
         });
     }
@@ -69,8 +70,10 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             c.PushAvailable,
             c.SmsAvailable,
             c.SmsTestAvailable,
+            c.SmsTemplates,
             hasVerifiedAdminPhone = c.VerifiedAdminPhone != null,
-            report = await management.Report()
+            report = await management.Report(),
+            reportToday = await management.Report(today: true)
         });
     }
     public async Task<UseCaseResult> Save(DeliveryPolicy policy)

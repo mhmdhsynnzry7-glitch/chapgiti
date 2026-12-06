@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import { api } from "@/lib/api-client";
 import { consentToPush, preparePushfa } from "@/lib/pushfa";
 
 type Device = { id: string; createdAt: string; active: boolean; current: boolean };
-type Preferences = { devices: Device[]; available: boolean; simulated: boolean; publicKey: string | null };
+type Preferences = { devices: Device[]; available: boolean; simulated: boolean; testAllowed?: boolean; publicKey: string | null };
 type DeviceProof = { id: string; value: string };
 
 export default function NotificationDevices({ admin = false }: { admin?: boolean }) {
@@ -88,9 +89,16 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
         <p>در آیفون و آیپد، از منوی اشتراک‌گذاری Safari گزینهٔ «افزودن به صفحهٔ اصلی» را بزنید و سایت را از همان آیکن باز کنید.</p>
         {data && !data.available && <p>دریافت پوش برای این سایت فعلاً غیرفعال است.</p>}
         {data?.available && !data.simulated && data.publicKey && (
-          <button className="btn btn-outline" type="button" disabled={busy} onClick={() => void act(enroll)}>
-            {sdkReady ? "اجازهٔ دریافت اعلان در این دستگاه" : "آماده‌سازی این مرورگر"}
-          </button>
+          <div className="form-grid">
+            <Image src="/brand/chap-giti-symbol.png" width={40} height={40} alt="چاپ گیتی" />
+            <p>می‌خواهید از وضعیت سفارش‌ها و پیام‌های جدید چاپ گیتی مطلع شوید؟</p>
+            <div className="form-actions">
+              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void act(enroll)}>
+                {sdkReady ? "فعال‌سازی اعلان‌ها" : "آماده‌سازی این مرورگر"}
+              </button>
+              <button className="btn btn-outline" type="button" disabled={busy} onClick={() => setOpen(false)}>فعلاً نه</button>
+            </div>
+          </div>
         )}
         {data?.simulated && <p>حالت آزمایشی فعال است. این دستگاه پیام خارجی دریافت نمی‌کند.</p>}
         {proof && <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void act(confirm)}>
@@ -100,7 +108,7 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
           <div className="quote-row" key={device.id}>
             <span>{device.current ? "این مرورگر" : "دستگاه دیگر"} · {device.active ? "فعال" : "در انتظار تأیید یا ورود مجدد"} · {new Date(device.createdAt).toLocaleDateString("fa-IR")}</span>
             <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => revoke(device.id))}>قطع اتصال</button>
-            {admin && device.active && <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => test(device.id))}>آزمون پوش این دستگاه</button>}
+            {admin && data.testAllowed && device.active && <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => test(device.id))}>آزمون پوش این دستگاه</button>}
           </div>
         ))}
         {data?.devices.length === 0 && <p>دستگاهی به این حساب متصل نیست.</p>}

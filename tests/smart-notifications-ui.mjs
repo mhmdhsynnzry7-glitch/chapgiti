@@ -55,6 +55,9 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await button(customer,"فعال‌سازی اعلان روی گوشی و مرورگر").click();
   await button(customer,"آماده‌سازی این مرورگر").waitFor();
   check(loads===0 && permissionCalls===0,"opening device preferences requests neither SDK nor permission");
+  await button(customer,"فعلاً نه").click();
+  check(loads===0 && permissionCalls===0 && !await button(customer,"آماده‌سازی این مرورگر").isVisible(), "declining the invitation closes preferences without permission or enrollment");
+  await button(customer,"فعال‌سازی اعلان روی گوشی و مرورگر").click();
   await button(customer,"آماده‌سازی این مرورگر").click();
   await customer.getByText("فایل رسمی اعلان این سرویس هنوز روی سایت نصب نشده است.").waitFor();
   check(loads === 0 && permissionCalls === 0, "missing worker blocks SDK and browser permission");
@@ -64,25 +67,27 @@ export async function smartNotificationUi(customer, admin, base, check) {
   check(loads === 0 && enrollments === 0, "worker for another Pushfa service cannot bind a customer device");
   workerMode = "ready";
   await button(customer,"آماده‌سازی این مرورگر").click();
-  await button(customer,"اجازهٔ دریافت اعلان در این دستگاه").waitFor();
+  await button(customer,"فعال‌سازی اعلان‌ها").waitFor();
   check(loads===1 && permissionCalls===0,"explicit SDK preparation does not prompt for permission");
-  await button(customer,"اجازهٔ دریافت اعلان در این دستگاه").click();
+  await button(customer,"فعال‌سازی اعلان‌ها").click();
   await customer.getByText("اعلان فعال نشد.",{exact:false}).waitFor();
   check(enrollments===0 && permissionCalls===1,"denied notification consent creates no browser binding");
   await customer.evaluate(()=>{
     window.fixtureAllowed=true;
     Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"granted"});
   });
-  await button(customer,"اجازهٔ دریافت اعلان در این دستگاه").click();
+  await button(customer,"فعال‌سازی اعلان‌ها").click();
   await customer.getByText("برای اتصال حساب، اعلان تأیید را روی همین دستگاه باز کنید.").waitFor();
   check(enrollments===1 && permissionCalls===2,"granted consent waits for the SDK subscriber and sends only that ID for server-side proof");
   const policy={pushEnabled:false,smsEnabled:false,orderEnabled:true,supportEnabled:true,waitMinutes:15,dailyPushLimit:500,dailySmsLimit:30,adminPhone:null,smsEvents:[]};
   await admin.route("**/api/admin/notifications/settings", route=>{
     if(route.request().method()==="PUT") saved=route.request().postDataJSON();
-    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:false,smsTestAvailable:false,report:[]}});
+    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:false,smsTestAvailable:false,smsTemplates:{NEW_ORDER:true},reportToday:[],report:[]}});
   });
   await admin.goto(base+"/admin/notification-settings");
   await admin.getByRole("heading",{name:"مدیریت اعلان‌ها"}).waitFor();
+  await admin.getByText("سفارش جدید · شناسه تنظیم شده", {exact:true}).waitFor();
+  await admin.getByRole("heading", {name:"ارسال‌های امروز و ۳۰ روز گذشته"}).waitFor();
   await admin.getByLabel("ارسال پوشفا").check();
   await admin.getByLabel("تأیید قیمت توسط مشتری", {exact:true}).check();
   await admin.getByLabel("رد درخواست چاپ", {exact:true}).check();

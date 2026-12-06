@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ChapGiti.Infrastructure.Messaging;
 
 internal sealed record SupportTarget(NotificationRecipient Owner, string TicketId, string MessageId);
-internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string? Receipt, DeliveryEnvelope? Message, SupportTarget? Support = null);
+internal sealed record OrderSmsTarget(string NotificationId, string OrderId, long Version, string Purpose);
+internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string? Receipt, DeliveryEnvelope? Message,
+    SupportTarget? Support = null, OrderSmsTarget? Order = null);
 
 internal sealed partial class NotificationDeliveryStore
 {
@@ -38,6 +40,8 @@ internal sealed partial class NotificationDeliveryStore
         }
         if (job.Channel == "push" ? !channels.Push || !policy.PushEnabled : !channels.Sms || !policy.SmsEnabled)
             return await End("CHANNEL_DISABLED");
+        if (job.Channel == "sms" && !job.DispatchKey.StartsWith(channels.SmsDispatchPrefix, StringComparison.Ordinal))
+            return await End("SMS_CONTRACT_SUPERSEDED");
         if (job.State == "accepted")
         {
             job.ClaimId = Guid.NewGuid();
@@ -58,6 +62,7 @@ internal sealed partial class NotificationDeliveryStore
         string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
         string? address = device?.SubscriberId.ToString("D");
         SupportTarget? support = null;
+        OrderSmsTarget? orderSms = null;
         OrderSms? sms = null;
         if (notice != null)
         {
@@ -77,7 +82,10 @@ internal sealed partial class NotificationDeliveryStore
                 if (order == null || (owner.Kind == "customer" && order.CustomerId != owner.Id) || order.Version != job.OrderVersion)
                     return await End("ORDER_CHANGED");
                 if (template is { } orderTemplate)
+                {
                     sms = new(orderTemplate, order.Code);
+                    orderSms = new(notice.Id, notice.EntityId, order.Version, job.Purpose);
+                }
                 if (job.Purpose == "fallback" && await db.Context.OrderViews.AnyAsync(v => v.OrderId == notice.EntityId && v.SeenThroughSequence >= notice.Sequence &&
                     (owner.Kind == "admin" ? v.AdminEmail == owner.Id : v.CustomerId == owner.Id)))
                     return await End("ORDER_VIEWED");
@@ -120,14 +128,14 @@ internal sealed partial class NotificationDeliveryStore
             body = "برای فعال‌کردن اعلان در همین مرورگر، این پیام را باز کنید.";
             path = (session.LegacyAdminEmail != null ? "/admin/notification-settings" : "/account") + "#device=" + device.Id + "&proof=" + Uri.EscapeDataString(approval.Create(device.Id, session.Id));
         }
-        else if (job.Purpose == "test" && session?.LegacyAdminEmail != null)
+        else if (job.Purpose == "test" && channels.TestDeliveryAllowed && session?.LegacyAdminEmail != null)
         {
             if (job.Channel == "sms")
             {
                 address = VerifiedAdmin(policy);
                 var trackingCode = await VerifiedTestOrderCode();
                 if (trackingCode == null) return await End("SMS_TEST_ORDER_UNAVAILABLE");
-                sms = new(OrderSmsTemplate.ORDER_CREATED, trackingCode);
+                sms = new(OrderSmsTemplate.NEW_ORDER, trackingCode);
             }
         }
         else
@@ -143,7 +151,7 @@ internal sealed partial class NotificationDeliveryStore
         job.StartedAt = now;
         job.DueAt = now.AddMinutes(2);
         await db.Context.SaveChangesAsync();
-        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms), support);
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms), support, orderSms);
     });
 
     private async Task<string?> SupportGate(SupportTarget target)
@@ -165,7 +173,9 @@ internal sealed partial class NotificationDeliveryStore
     // A receipt, navigation or another device can win the race after the short SQL reservation.
     internal async Task<bool> CanSend(DispatchWork work)
     {
-        if (work.Support == null || await SupportGate(work.Support) is not string reason) return true;
+        var reason = work.Support is { } support ? await SupportGate(support)
+            : work.Order is { } order ? await OrderSmsGate(order) : null;
+        if (reason == null) return true;
         await db.Transaction(async () =>
         {
             var pending = reason == "AWAITING_RECEIPT";
@@ -176,6 +186,20 @@ internal sealed partial class NotificationDeliveryStore
                     .SetProperty(q => q.DueAt, Now + SupportPresencePolicy.ReceiptWindow));
         });
         return false;
+    }
+
+    private async Task<string?> OrderSmsGate(OrderSmsTarget target)
+    {
+        if (!await db.Context.Orders.AnyAsync(o => o.Id == target.OrderId && o.Version == target.Version))
+            return "ORDER_CHANGED";
+        if (target.Purpose != "fallback") return null;
+        var notice = await db.Context.Notifications.AsNoTracking().SingleAsync(n => n.Id == target.NotificationId);
+        if (notice.ReadAt != null) return "ALREADY_READ";
+        if (await db.Context.OrderViews.AnyAsync(v => v.OrderId == target.OrderId && v.SeenThroughSequence >= notice.Sequence &&
+            (notice.RecipientKind == "admin" ? v.AdminEmail == notice.AdminEmail : v.CustomerId == notice.CustomerId)))
+            return "ORDER_VIEWED";
+        return await db.Context.NotificationOutbox.AnyAsync(q => q.NotificationId == notice.Id && q.Channel == "push" && q.State == "delivered")
+            ? "PUSH_DELIVERED" : null;
     }
 
     private Task<string?> VerifiedTestOrderCode() =>

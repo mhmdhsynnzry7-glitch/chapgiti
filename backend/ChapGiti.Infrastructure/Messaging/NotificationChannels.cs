@@ -13,8 +13,11 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
     public string? PrivateKey => config["PUSHFA_API_PRIVATE_KEY"];
     public string? VerifiedPhone => config["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] is string p && Regex.IsMatch(p, @"\A09[0-9]{9}\z") ? p : null;
     public string? Origin => config["Site:Url"];
-    public string? ConsoleKey => config["MELIPAYAMAK_CONSOLE_API_KEY"]?.Trim() is { } key &&
+    public string? ConsoleKey => config["MELIPAYAMAK_NOTIFICATION_API_KEY"]?.Trim() is { } key &&
         Regex.IsMatch(key, @"\A[a-zA-Z0-9_-]{16,256}\z") ? key : null;
+    // Pending sends must match the installed contract and must never cross from Mock into Live.
+    public string SmsDispatchPrefix => Simulated ? "console-shared-v1/mock/" : "console-shared-v1/live/";
+    public bool TestDeliveryAllowed => Simulated || Live && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS");
     public string? SmsTestOrderCode => config["NOTIFICATIONS_SMS_TEST_ORDER_CODE"];
     public int? BodyId(OrderSmsTemplate template) =>
         int.TryParse(config["MELIPAYAMAK_BODY_ID_" + template], System.Globalization.NumberStyles.None,
@@ -28,5 +31,6 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
         return decimal.TryParse(config[key], System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0 && value <= 1000000 ? value : null;
     }
-    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && VerifiedPhone != null && !string.IsNullOrWhiteSpace(SmsTestOrderCode));
+    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone != null && !string.IsNullOrWhiteSpace(SmsTestOrderCode),
+        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null));
 }

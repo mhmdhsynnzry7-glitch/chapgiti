@@ -179,7 +179,8 @@ public sealed class OrderService(
             if(history==null) spec["requestEdits"]=history=new JsonArray();
             history.Add(new JsonObject {["revision"]=revision,["at"]=now,["actor"]=role+":"+actor.Str("id"),["before"]=old,["after"]=updated});
             spec["deliveryAddress"]=address; spec["customerNotes"]=notes; spec["requestRevision"]=revision;
-            if(status=="awaiting_customer_approval")
+            var requiresNewQuote = status == "awaiting_customer_approval";
+            if(requiresNewQuote)
             {
                 await proposals.SupersedeSentQuotes(id);
                 status="review";
@@ -189,7 +190,7 @@ public sealed class OrderService(
             var eventId = Input.NewId();
             await adminOrders.InsertEvent(eventId,id,status,"مشخصات درخواست ویرایش شد.",role,now);
             await notifications.Publish(new(ChapGiti.Domain.Notifications.NotificationEvent.RequestEdited, eventId, id,
-                order.Str("customer_id"), ToAdministrators: !administrator));
+                order.Str("customer_id"), ToAdministrators: !administrator, RequiresNewQuote: !administrator && requiresNewQuote));
             return true;
         });
         return UseCaseResult.Json(new { ok=true });

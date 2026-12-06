@@ -53,7 +53,9 @@ public static class DependencyInjection
         services.AddScoped<INotificationManagement>(p=>p.GetRequiredService<NotificationDeliveryStore>());
         services.AddScoped<INotificationDeliveryQueue>(p=>p.GetRequiredService<NotificationDeliveryStore>());
         services.AddHttpClient<PushfaTransport>().RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
-        services.AddHttpClient<MelipayamakNotificationTransport>().RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler {AllowAutoRedirect=false});
+        services.AddHttpClient<MelipayamakNotificationTransport>().RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(sp => new ConsoleSmsRequestHandler(sp.GetRequiredService<NotificationChannels>(),
+                new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = null }));
         services.AddScoped<INotificationTransport>(p=>p.GetRequiredService<NotificationChannels>().Simulated ? new MockNotificationTransport("push") : p.GetRequiredService<PushfaTransport>());
         services.AddScoped<INotificationTransport>(p=>p.GetRequiredService<NotificationChannels>().Simulated ? new MockNotificationTransport("sms") : p.GetRequiredService<MelipayamakNotificationTransport>());
         services.AddHostedService<NotificationWorker>();

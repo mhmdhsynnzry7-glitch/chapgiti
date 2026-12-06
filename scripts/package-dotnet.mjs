@@ -51,6 +51,7 @@ try {
   const removedFrameworkKeys = sealFrontend(path.join(stage, "frontend"));
   for(const [dir,names] of [["scripts",scripts],["deploy/iis",iis],["docs",guides]])
     for(const name of names) copy(dir+"/"+name);
+  copy("frontend/lib/pushfa-worker.mjs");
   copy("deploy/iis/production.env.example",".env.example");
   copy("deploy/sql/acceptance-2025.sql");
   copy("deploy/sql/verify-admin-v2.sql");

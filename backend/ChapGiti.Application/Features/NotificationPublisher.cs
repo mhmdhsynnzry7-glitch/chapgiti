@@ -27,7 +27,8 @@ public sealed class NotificationPublisher(INotificationRepository repository, Co
             var item = new NotificationItem(Input.NewId(), live ? SupportPresencePolicy.LiveMessage : eventType, entity, notification.EntityId,
                 title, body, NotificationTargets.For(recipient, entity, notification.EntityId), live && clock != null ? clock.GetUtcNow().UtcDateTime.ToString("O") : Input.Now(), null);
             var key = eventType + ":" + notification.EventId;
-            var notice = new StoredNotification(recipient, item, key);
+            var notice = new StoredNotification(recipient, item, key,
+                notification.Type != NotificationEvent.RequestEdited || notification.RequiresNewQuote);
             if (await repository.InsertNotification(notice))
             {
                 if (delivery != null) await delivery.Enqueue(notice);

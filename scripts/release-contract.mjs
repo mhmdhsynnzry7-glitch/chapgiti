@@ -9,11 +9,11 @@ const efRoot = "backend/ChapGiti.Infrastructure/Persistence/Ef";
 export const knownEf = ["20261117090230_Legacy009Baseline", "20261117092337_CatalogAndMagazine", "20261118113729_TicketMessageReadState",
   "20261122130922_CutTariffVersions", "20261123062444_ProposedCutTariffs", "20261124131104_TicketMessageAttachments", "20261126154834_OrderServiceUploads", "20261201202511_SmartNotificationDelivery"];
 export const embedded = ["InitialPrintCatalog.json", "Legacy009Baseline.sql"];
-export const scripts = ["dotnet-runtime.mjs", "start-node.mjs", "db-setup.mjs", "admin-setup.mjs", "check-deploy.mjs", "deployment-context.mjs", "verify-release.mjs", "release-files.mjs", "release-contract.mjs", "initialize-frontend.mjs"];
+export const scripts = ["dotnet-runtime.mjs", "start-node.mjs", "db-setup.mjs", "admin-setup.mjs", "check-deploy.mjs", "notification-config.mjs", "deployment-context.mjs", "verify-release.mjs", "release-files.mjs", "release-contract.mjs", "initialize-frontend.mjs"];
 export const iis = ["install-service.ps1", "service-config.ps1", "GitiNode.xml.template", "configure-iis.ps1", "proxy-config.ps1", "configure-otp.ps1", "web.config"];
-export const guides = ["WINDOWS-SERVER-INSTALL-FA.md", "DATABASE-MIGRATION-FA.md", "CHAP-EF-MIGRATION-ACTIVATION-FA.md", "SIGNALR-REALTIME-FA.md", "SQL2025-ACCEPTANCE-FA.md", "UPGRADE-CUT-TARIFFS-FA.md", "CUT-TARIFF-POLICY-FA.md", "ORDER-MANAGEMENT-UPGRADE-FA.md", "ADMIN-V2-UPGRADE-FA.md", "ADMIN-V2-RELEASE-READINESS-FA.md"];
+export const guides = ["WINDOWS-SERVER-INSTALL-FA.md", "DATABASE-MIGRATION-FA.md", "CHAP-EF-MIGRATION-ACTIVATION-FA.md", "SIGNALR-REALTIME-FA.md", "SQL2025-ACCEPTANCE-FA.md", "UPGRADE-CUT-TARIFFS-FA.md", "CUT-TARIFF-POLICY-FA.md", "ORDER-MANAGEMENT-UPGRADE-FA.md", "ADMIN-V2-UPGRADE-FA.md", "ADMIN-V2-RELEASE-READINESS-FA.md", "SMART-NOTIFICATIONS-FA.md"];
 export const runtimeFiles = [
-  "frontend/server.js", "frontend/.next/BUILD_ID", "frontend/.next/required-server-files.json", "frontend/.next/server/app-paths-manifest.json",
+  "frontend/lib/pushfa-worker.mjs", "frontend/server.js", "frontend/.next/BUILD_ID", "frontend/.next/required-server-files.json", "frontend/.next/server/app-paths-manifest.json",
   "frontend/node_modules/next/package.json", "frontend/node_modules/@next/env/dist/index.js", "frontend/public/fonts/vazirmatn.woff2",
   "frontend/node_modules/@img/sharp-win32-x64/package.json", "frontend/public/fonts/OFL.txt", "frontend/public/og.png", "frontend/public/banners/print.svg",
   "backend/publish/Data/defaults.json", ...["ChapGiti.Api.exe", "ChapGiti.Api.dll", "ChapGiti.Application.dll", "ChapGiti.Domain.dll",

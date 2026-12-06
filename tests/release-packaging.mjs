@@ -10,6 +10,7 @@ import {allowedReleaseFile,migrationChecksum,migrationInventory,scanPackage,secr
 
 import {scripts, guides, iis, requireFile, runtimeFiles, sourceMigrations, matchMetadata, embedded, checkLayout, requiredSourcePaths, verifySourceInventory} from "../scripts/release-contract.mjs";
 import {verifyDirectory} from "../scripts/verify-release.mjs";
+import {verifyNotificationConfig} from "../scripts/notification-config.mjs";
 import {inputDigest, requireBuildReceipt, writeBuildReceipt} from "../scripts/release-source.mjs";
 let checks = 0;
 const check = (ok, name) => {assert.ok(ok, name); checks++;};
@@ -32,6 +33,22 @@ const candidates = secretCandidates({MELIPAYAMAK_CONSOLE_API_KEY: "Mock.Api.Key.
 check(candidates.length === 3 && !candidates.includes("true"), "only meaningful configured secret values are selected");
 const tempRoot = realpathSync(tmpdir()), scratch = mkdtempSync(path.join(tempRoot, "chap-release-test-"));
 try {
+  check(!allowedReleaseFile("frontend/public/pushfa-messaging-sw.js"), "account worker stays outside the generic release");
+  const config = { NOTIFICATIONS_PROVIDER_MODE:"Live", NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"true",
+    SMS_ENABLED:"true", MELIPAYAMAK_CONSOLE_API_KEY:randomBytes(16).toString("hex") };
+  assert.throws(() => verifyNotificationConfig(scratch, config), /MELIPAYAMAK_NOTIFICATION_API_KEY/); checks++;
+  config.MELIPAYAMAK_NOTIFICATION_API_KEY=randomBytes(16).toString("hex");
+  for (const [name,id] of Object.entries({NEW_ORDER:604936, QUOTE:604937, CORRECTION:604939, FINAL_TERMS:604940,
+    CUSTOMER_ACTION:604941, ORDER_READY:604942, ORDER_REJECTED:604943})) config["MELIPAYAMAK_BODY_ID_"+name]=String(id);
+  assert.doesNotThrow(() => verifyNotificationConfig(scratch, config)); checks++;
+  config.SMS_ENABLED="false";
+  config.PUSHFA_API_PUBLIC_KEY="fixture-public";
+  config.PUSHFA_API_PRIVATE_KEY="fixture-private";
+  assert.throws(() => verifyNotificationConfig(scratch, config), /official Pushfa service worker/); checks++;
+  const publicDir=path.join(scratch,"frontend","public");
+  mkdirSync(publicDir,{recursive:true});
+  writeFileSync(path.join(publicDir,"pushfa-messaging-sw.js"),'importScripts("https://sdk.pushfa.com/dynamic-v2.js?api_public_key=fixture-public");');
+  assert.doesNotThrow(() => verifyNotificationConfig(scratch, config)); checks++;
   const stagedFrontend = path.join(scratch, "standalone");
   const [props, prerender, actions] = frameworkManifests.map(name => path.join(stagedFrontend, name));
   mkdirSync(path.dirname(props), {recursive:true});

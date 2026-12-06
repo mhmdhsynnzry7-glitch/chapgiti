@@ -15,7 +15,10 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     public async Task<DeliveryPolicy> Policy()
     {
         var value = await db.Context.Settings.AsNoTracking().Where(s => s.Key == SettingsKey).Select(s => s.Value).SingleOrDefaultAsync();
-        return value == null ? new() : System.Text.Json.JsonSerializer.Deserialize<DeliveryPolicy>(value) ?? throw new InvalidDataException("Invalid notification policy.");
+        if (value == null) return new();
+        var policy = System.Text.Json.JsonSerializer.Deserialize<DeliveryPolicy>(value) ?? throw new InvalidDataException("Invalid notification policy.");
+        return policy.SmsEvents.Contains("quote.declined")
+            ? policy with { SmsEvents = policy.SmsEvents.Where(e => e != "quote.declined").ToArray() } : policy;
     }
     public Task SavePolicy(DeliveryPolicy policy) => db.Transaction(async () =>
     {
@@ -120,16 +123,16 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
                     .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "cancelled").SetProperty(q => q.ErrorCode, "COALESCED"));
             await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now + SupportPresencePolicy.BurstWindow : now, now.AddHours(24), version);
         }
-        var sms = support || OrderSmsTemplates.For(item.EventType, n.Recipient.Kind) == null ? null : policy.SmsPurpose(item.EventType);
+        var sms = support || !n.SmsEligible || OrderSmsTemplates.For(item.EventType, n.Recipient.Kind) == null ? null : policy.SmsPurpose(item.EventType);
         if (channels.Sms && sms != null && (n.Recipient.Kind == "customer" || policy.AdminPhone != null && policy.AdminPhone == channels.VerifiedPhone))
-            await Queue(item.Id, null, null, "sms", sms, item.Id + "/sms", sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
+            await Queue(item.Id, null, null, "sms", sms, channels.SmsDispatchPrefix + item.Id, sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
     }
 
     public Task TestAdmin(string sessionId, string channel, Guid? device) => db.Transaction(async () =>
     {
         var settings = await Policy();
         var identity = await db.Context.AuthSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-        if (identity.LegacyAdminEmail == null)
+        if (identity.LegacyAdminEmail == null || !channels.TestDeliveryAllowed)
             throw Unavailable();
         if (channel == "push")
         {
@@ -139,21 +142,24 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         else if (channel != "sms" || device != null || !Configuration.SmsTestAvailable || !settings.SmsEnabled ||
             VerifiedAdmin(settings) == null || await VerifiedTestOrderCode() == null)
             throw Unavailable();
-        await Queue(null, device, sessionId, channel, "test", "test/" + Guid.NewGuid(), Now, Now.AddMinutes(10), null);
+        var prefix = channel == "sms" ? channels.SmsDispatchPrefix : "";
+        await Queue(null, device, sessionId, channel, "test", prefix + "test/" + Guid.NewGuid(), Now, Now.AddMinutes(10), null);
         return true;
     });
-    public async Task<object> Report()
+    public async Task<object> Report(bool today = false)
     {
-        var since = Now.AddDays(-30);
+        var now = Now;
+        var since = today ? now.Date : now.AddDays(-30);
         var deliveries = from q in db.Context.NotificationOutbox.AsNoTracking()
                          join n in db.Context.Notifications on q.NotificationId equals n.Id into notices
                          from n in notices.DefaultIfEmpty()
-                         where q.CreatedAt >= since
+                         where q.CreatedAt >= since || q.StartedAt >= since || q.AcceptedAt >= since || q.DeliveredAt >= since
                          select new
                          {
                              q.Channel,
                              q.State,
                              q.ErrorCode,
+                             q.StartedAt,
                              q.AcceptedAt,
                              q.DeliveredAt,
                              ReadAt = (DateTime?)n.ReadAt
@@ -165,9 +171,10 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
                 g.Key.State,
                 g.Key.ErrorCode,
                 count = g.Count(),
-                accepted = g.Count(q => q.AcceptedAt != null),
-                delivered = g.Count(q => q.DeliveredAt != null),
-                read = g.Count(q => q.ReadAt != null)
+                attempted = g.Count(q => q.StartedAt >= since),
+                accepted = g.Count(q => q.AcceptedAt >= since),
+                delivered = g.Count(q => q.DeliveredAt >= since),
+                read = g.Count(q => q.ReadAt >= since)
             }).ToListAsync();
         return groups.Select(g => new
         {
@@ -175,6 +182,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             g.State,
             g.ErrorCode,
             g.count,
+            g.attempted,
             g.accepted,
             g.delivered,
             g.read,
