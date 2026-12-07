@@ -27,7 +27,12 @@ public static class DependencyInjection
         services.AddSingleton<IOtpCodeProtector, OtpCodeProtector>();
         services.AddHttpClient<IOtpSender, MelipayamakOtpSender>()
             .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var options = sp.GetRequiredService<MelipayamakOtpOptions>();
+                return new ConsoleSmsRequestHandler(MelipayamakOtpSender.Endpoint, () => options.ApiKey,
+                    new SocketsHttpHandler { AllowAutoRedirect = false, ActivityHeadersPropagator = null });
+            });
         services.AddScoped<IOtpRepository, OtpRepository>();
         services.AddDbContext<ChapGitiDbContext>((provider, options) => options.UseSqlServer(
             provider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>().GetConnectionString("SqlServer"), sql => sql.UseCompatibilityLevel(150)).AddInterceptors(EfConnectionOptionsInterceptor.Instance));

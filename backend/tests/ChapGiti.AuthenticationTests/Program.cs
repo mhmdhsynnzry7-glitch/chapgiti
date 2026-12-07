@@ -74,7 +74,7 @@ await Suite(nameof(NotificationDeadlockScenarios), () => NotificationDeadlockSce
         ["Otp:Enabled"]="true",["Otp:ApiKey"]="fake-provider-key-for-offline-tests",["Otp:CodeLength"]="4"
     }).Build();
     var handler=new ProviderHandler();
-    using var http=new HttpClient(handler);
+    using var http=new HttpClient(new ConsoleSmsRequestHandler(MelipayamakOtpSender.Endpoint, () => config["Otp:ApiKey"], handler));
     var provider=new MelipayamakOtpSender(http,new MelipayamakOtpOptions(config),new());
     Check(await provider.Send(AuthFixture.Phone)=="0123","provider preserves leading zeroes in a four-digit code");
     var providerRequest=JsonNode.Parse(handler.Body!)!.AsObject();

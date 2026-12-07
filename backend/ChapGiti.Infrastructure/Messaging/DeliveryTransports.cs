@@ -35,7 +35,7 @@ internal sealed class PushfaTransport(HttpClient http, NotificationChannels opti
     }
     public async Task<DeliveryResult> Send(DeliveryEnvelope m, CancellationToken token)
     {
-        if (!options.Live || !options.Push || !Guid.TryParse(m.Address, out _) || !Uri.TryCreate(options.Origin, UriKind.Absolute, out var origin) || origin.Scheme != "https")
+        if (!options.Live || !options.Push || !options.CanSendDevice(m.Address) || !Guid.TryParse(m.Address, out _) || !Uri.TryCreate(options.Origin, UriKind.Absolute, out var origin) || origin.Scheme != "https")
             return new(DeliveryOutcome.Failed, ErrorCode: "PUSH_NOT_CONFIGURED");
         var url = new Uri(origin, m.Path);
         if (!origin.IsBaseOf(url))

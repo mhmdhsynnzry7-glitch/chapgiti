@@ -24,6 +24,12 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options => options.MultipartBodyLengthLimit = ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit);
+if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.Enabled(builder.Environment))
+{
+    if (args.Length != 0 && args is not ["--check"] && args is not ["--acceptance-init"])
+        throw new InvalidOperationException("NotificationAcceptance does not run maintenance commands.");
+    await ChapGiti.Infrastructure.Messaging.NotificationAcceptance.VerifyTarget(builder.Configuration);
+}
 if (args.Contains("--main-development"))
 {
     if (!builder.Environment.IsDevelopment() ||
@@ -40,6 +46,25 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddInfrastructure();
 builder.Services.AddChapGitiApi();
 var app = builder.Build();
+if (args.Contains("--acceptance-init"))
+{
+    if (!ChapGiti.Infrastructure.Messaging.NotificationAcceptance.Enabled(builder.Environment) ||
+        args is not ["--acceptance-init"])
+        throw new InvalidOperationException("Only a fresh dedicated acceptance catalog may be initialized.");
+    await using var scope = app.Services.CreateAsyncScope();
+    await using var connection = new SqlConnection(builder.Configuration.GetConnectionString("SqlServer"));
+    await connection.OpenAsync();
+    await using var check = connection.CreateCommand();
+    check.CommandText = "SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0";
+    if (!Equals(await check.ExecuteScalarAsync(),0))
+        throw new InvalidOperationException("Acceptance initialization requires an empty catalog.");
+    var maintenance = scope.ServiceProvider.GetRequiredService<IDatabaseMaintenance>();
+    await maintenance.Migrate();
+    await scope.ServiceProvider.GetRequiredService<AccountService>().SetupAdmin("admin@notification-acceptance.invalid","admin",await Console.In.ReadLineAsync() ?? "");
+    await maintenance.VerifyStartup();
+    await maintenance.VerifyAdministrator();
+    return;
+}
 if (args.Contains("--migrate") || args.Contains("--import-stdin") || args.Contains("--admin-setup") || args.Contains("--check"))
 {
     try

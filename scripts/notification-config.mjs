@@ -4,6 +4,10 @@ import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 
 const templates = ["NEW_ORDER", "QUOTE", "CORRECTION", "FINAL_TERMS", "CUSTOMER_ACTION", "ORDER_READY", "ORDER_REJECTED"];
 
+// Effective main Development policy. The separate acceptance profile supplies its own scope.
+export const developmentDelivery = Object.freeze({NOTIFICATIONS_PROVIDER_MODE:"Mock",
+  NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"false",NOTIFICATIONS_ALLOW_LIVE_TESTS:"false",Sms__Enabled:"false",Otp__Enabled:"false"});
+
 export function verifyNotificationConfig(root, env, { development = false } = {}) {
   const mode = (env.NOTIFICATIONS_PROVIDER_MODE ?? "Disabled").toLowerCase();
   const external = env.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY?.toLowerCase() === "true";

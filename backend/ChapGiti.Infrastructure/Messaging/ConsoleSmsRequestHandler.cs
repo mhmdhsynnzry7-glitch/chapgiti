@@ -2,14 +2,16 @@ namespace ChapGiti.Infrastructure.Messaging;
 
 // The outer HttpClient sees the fixed, keyless URI. The primary socket transport has HTTP diagnostic
 // spans disabled. Never attach a payload/URI logger beneath this boundary.
-internal sealed class ConsoleSmsRequestHandler(NotificationChannels options, HttpMessageHandler primary) : DelegatingHandler(primary)
+internal sealed class ConsoleSmsRequestHandler(string endpoint, Func<string?> getKey, HttpMessageHandler primary) : DelegatingHandler(primary)
 {
+    internal ConsoleSmsRequestHandler(NotificationChannels options, HttpMessageHandler primary)
+        : this(MelipayamakNotificationTransport.SharedEndpoint, () => options.ConsoleKey, primary) { }
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         var safeUri = request.RequestUri;
-        if (safeUri?.AbsoluteUri != MelipayamakNotificationTransport.SharedEndpoint ||
-            request.Method != HttpMethod.Post || options.ConsoleKey is not { } key)
-            throw new HttpRequestException("Console Shared request unavailable.");
+        if (safeUri?.AbsoluteUri != endpoint ||
+            request.Method != HttpMethod.Post || getKey() is not { Length: > 0 } key)
+            throw new HttpRequestException("Console SMS request unavailable.");
 
         try
         {
@@ -18,11 +20,11 @@ internal sealed class ConsoleSmsRequestHandler(NotificationChannels options, Htt
         }
         catch (OperationCanceledException)
         {
-            throw new OperationCanceledException("Console Shared request cancelled.", token);
+            throw new OperationCanceledException("Console SMS request cancelled.", token);
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
-            throw new HttpRequestException("Console Shared transport failed.");
+            throw new HttpRequestException("Console SMS transport failed.");
         }
         finally
         {

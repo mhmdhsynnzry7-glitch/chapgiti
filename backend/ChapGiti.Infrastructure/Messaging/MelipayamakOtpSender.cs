@@ -8,12 +8,13 @@ namespace ChapGiti.Infrastructure.Messaging;
 
 public sealed class MelipayamakOtpSender(HttpClient client, MelipayamakOtpOptions options, OtpVerificationPolicy verification) : IOtpSender
 {
+    internal const string Endpoint = "https://console.melipayamak.com/api/send/otp/";
     public bool Available => verification.Enabled && options.Available;
     public int CodeLength => options.CodeLength;
 
     public async Task<string> Send(string phone)
     {
-        if (!Available)
+        if (!Available || !options.CanSend(phone))
             throw Unavailable();
         try
         {
@@ -21,8 +22,7 @@ public sealed class MelipayamakOtpSender(HttpClient client, MelipayamakOtpOption
             // Console OTP contract: https://console.melipayamak.com/send/otp
             // POST {to}; the returned string code is used for verification.
             // This endpoint includes a secret. HTTP-client logging and redirects are disabled in DI.
-            var endpoint = "https://console.melipayamak.com/api/send/otp/" + options.ApiKey;
-            using var response = await client.PostAsJsonAsync(endpoint, new { to = phone }, timeout.Token);
+            using var response = await client.PostAsJsonAsync(Endpoint, new { to = phone }, timeout.Token);
             if (!response.IsSuccessStatusCode)
                 throw Unavailable();
             var json = await response.Content.ReadAsStringAsync(timeout.Token);

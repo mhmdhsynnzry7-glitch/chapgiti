@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node scripts/dev-dotnet.mjs",
     "pushfa:check:dev": "node scripts/check-pushfa-development.mjs",
+    "notifications:acceptance:prepare": "node tests/notifications/prepare-acceptance-fixture.mjs --authorize-disposable-notifications",
+    "notifications:acceptance": "node scripts/notification-acceptance.mjs",
     "dev:status": "node scripts/dev-dotnet.mjs status",
     "dev:stop": "node scripts/dev-dotnet.mjs stop",
     "test:dev-processes": "node --test tests/development/process-lifecycle.test.mjs tests/development/browser-port.test.mjs",

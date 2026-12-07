@@ -1,3 +1,4 @@
+import { developmentDelivery } from "../notification-config.mjs";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
@@ -41,6 +42,8 @@ try {
   await record("worker",process.pid);
   if(stopping)process.exit(0);
   const env=environment(true);
+  // Real provider acceptance has a separate catalog, listener pair and recipient allowlist.
+  Object.assign(env,developmentDelivery);
   if(env.DOTNET_API_URL!=="http://127.0.0.1:5100" || (env.PORT && env.PORT!=="3000"))
     throw new Error("[DEV_PORT_CONFIG] Main Development requires 127.0.0.1:5100 and port 3000.");
   await buildBackend(true,{privateConsole:true});

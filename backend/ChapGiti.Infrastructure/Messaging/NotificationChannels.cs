@@ -8,7 +8,10 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
 {
     public bool Simulated => !env.IsProduction() && Mode.Equals("Mock", StringComparison.OrdinalIgnoreCase);
     private string Mode => config["NOTIFICATIONS_PROVIDER_MODE"] ?? "Disabled";
-    public bool Live => env.IsProduction() && Mode.Equals("Live", StringComparison.OrdinalIgnoreCase) && config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
+    private bool Acceptance => NotificationAcceptance.Enabled(env);
+    public bool CanSendPhone(string address) => !Acceptance || NotificationAcceptance.PhoneAllowed(config, address);
+    public bool CanSendDevice(string address) => !Acceptance || NotificationAcceptance.DeviceAllowed(config, address);
+    public bool Live => (env.IsProduction() || Acceptance && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS")) && Mode.Equals("Live", StringComparison.OrdinalIgnoreCase) && config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
     public string? PublicKey => config["PUSHFA_API_PUBLIC_KEY"];
     public string? PrivateKey => config["PUSHFA_API_PRIVATE_KEY"];
     public string? VerifiedPhone => config["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] is string p && Regex.IsMatch(p, @"\A09[0-9]{9}\z") ? p : null;

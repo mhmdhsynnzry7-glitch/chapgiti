@@ -15,7 +15,7 @@ internal sealed class MelipayamakNotificationTransport(HttpClient http, Notifica
     {
         if (!options.Live || !options.Sms)
             return new(DeliveryOutcome.Failed, ErrorCode: "SMS_NOT_CONFIGURED");
-        if (message.Sms is not { } sms || options.BodyId(sms.Template) is not { } bodyId ||
+        if (!options.CanSendPhone(message.Address) || message.Sms is not { } sms || options.BodyId(sms.Template) is not { } bodyId ||
             !Regex.IsMatch(sms.TrackingCode, @"\A[A-Za-z0-9-]{1,20}\z") || !Regex.IsMatch(message.Address, @"\A09[0-9]{9}\z"))
             return new(DeliveryOutcome.Failed, ErrorCode: "SMS_TARGET_INVALID");
         try
