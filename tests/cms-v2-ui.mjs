@@ -154,6 +154,30 @@ export async function bannerContactChecks({page,base,check}) {
   await page.evaluate(async()=>{const r=await fetch('/api/admin/banners');const all=await r.json();const index=all.findIndex(b=>b.title==='بنر بدون دکمه آزمایشی');const [banner]=all.splice(index,1);all.unshift(banner);await fetch('/api/admin/banners',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(all)});});
   await page.goto(base+'/');await page.getByRole('heading',{name:'بنر بدون دکمه آزمایشی',exact:true}).waitFor();
   check(await page.locator('.hero-banner-copy a').count()===0&&await page.locator('a.hero-banner').count()===0,'a banner without CTA has no empty button or whole-banner link');
+  const bannerImage = page.locator(".hero-banner-image");
+  const assetUrl = new URL(await bannerImage.getAttribute("src"), base).href;
+  assert.match(assetUrl, /\/api\/banner-assets\//);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route(assetUrl, route => route.fulfill({ status: 404, headers: { "cache-control": "no-store" } }));
+  try {
+    const missing = page.waitForResponse(response => response.url() === assetUrl && response.status() === 404);
+    await page.reload();
+    await missing;
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".hero-banner-image");
+      return image?.getAttribute("src") === "/banners/print.svg" && image.naturalWidth > 0;
+    });
+    check(await page.getByRole("heading", { name: "بنر بدون دکمه آزمایشی", exact: true }).isVisible(),
+      "a missing upload displays the existing fallback art and keeps the configured banner title");
+  } finally {
+    await page.unroute(assetUrl);
+  }
+  await page.reload();
+  await page.waitForFunction(url => {
+    const image = document.querySelector(".hero-banner-image");
+    return image?.src === url && image.naturalWidth > 0;
+  }, assetUrl);
+  await page.emulateMedia({ reducedMotion: null });
   await page.goto(base+'/admin/banners');await page.getByRole('button',{name:'ویرایش بنر بدون دکمه آزمایشی',exact:true}).click();
   await page.getByLabel('نمایش دکمه در بنر',{exact:true}).check();await page.getByLabel('متن دکمه',{exact:true}).fill('مشاهده خدمات');await page.getByLabel('لینک دکمه',{exact:true}).fill('/services');
   const enabled=page.waitForResponse(r=>r.url().endsWith('/api/admin/banners')&&r.request().method()==='PUT');await page.getByRole('button',{name:'ذخیره بنر',exact:true}).click();assert.equal((await enabled).status(),200);
