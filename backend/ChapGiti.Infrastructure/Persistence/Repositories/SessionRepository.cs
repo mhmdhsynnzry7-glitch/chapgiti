@@ -29,16 +29,17 @@ internal sealed class SessionRepository(SqlStore db) : ISessionRepository
         if(administrator)await db.Insert(new Models.AdminSession{TokenHash=tokenHash,Email=identity,Expires=expires});
         else await db.Insert(new Models.CustomerSession{TokenHash=tokenHash,RegistrationId=identity,Expires=expires});
     }
-    public async Task<long> IncrementRateLimit(string key,long now,long expires)
+    public async Task<RateLimitWindow> IncrementRateLimit(string key,long now,long expires)
     {
         // Single atomic statement across concurrent independent requests; never replay a business UoW.
         var row=await db.One("""
             MERGE dbo.Rate_Limits WITH(HOLDLOCK) AS t USING(SELECT @p0 AS [key]) s ON t.[key]=s.[key]
-            WHEN MATCHED THEN UPDATE SET [count]=CASE WHEN expires<@p1 THEN 1 ELSE [count]+1 END,
-                expires=CASE WHEN expires<@p1 THEN @p2 ELSE expires END
+            WHEN MATCHED THEN UPDATE SET [count]=CASE WHEN expires<=@p1 THEN 1 ELSE [count]+1 END,
+                expires=CASE WHEN expires<=@p1 THEN @p2 ELSE expires END
             WHEN NOT MATCHED THEN INSERT([key],[count],expires) VALUES(@p0,1,@p2)
-            OUTPUT inserted.[count];
-            """,key,now,expires);return row!.Num("count");
+            OUTPUT inserted.[count], inserted.expires;
+            """,key,now,expires) ?? throw new InvalidOperationException("The rate limit update returned no row.");
+        return new(row.Num("count"), row.Num("expires"));
     }
     public async Task Audit(string id,string actor,string action,string createdAt)=>
         await db.Insert(new Models.AuditLog{Id=id,Actor=actor,Action=action,CreatedAt=EfRows.Date(createdAt)});

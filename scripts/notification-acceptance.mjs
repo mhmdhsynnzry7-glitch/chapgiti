@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { buildBackend, cli, command, frontendEnvironment, stop } from "./dotnet-runtime.mjs";
 import { localAcceptanceTls } from "./notification-acceptance-tls.mjs";
+import { acceptanceSmsOrderCode } from "./notification-acceptance-fixture.mjs";
 import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -36,6 +37,7 @@ async function main() {
     NOTIFICATIONS_PROVIDER_MODE:"Live", NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"true", NOTIFICATIONS_ALLOW_LIVE_TESTS:"true",
     PUSHFA_API_PRIVATE_KEY:push?local.PUSHFA_API_PRIVATE_KEY:"", MELIPAYAMAK_NOTIFICATION_API_KEY:sms?local.MELIPAYAMAK_NOTIFICATION_API_KEY:"",
     NOTIFICATIONS_VERIFIED_ADMIN_PHONE:sms ? local.NOTIFICATIONS_ACCEPTANCE_PHONE : "",
+    NOTIFICATIONS_SMS_TEST_ORDER_CODE:sms ? acceptanceSmsOrderCode : "",
     SMS_ENABLED:String(sms), OTP_ENABLED:String(otp), OTP_CODE_LENGTH:"4", OTP_LIFETIME_SECONDS:"120",
     Sms__Enabled:String(sms), Otp__Enabled:String(otp), OTP_VERIFICATION_ENABLED:"true", Otp__VerificationEnabled:"true",
     Otp__LifetimeSeconds:"120", Otp__CodeLength:"4", Otp__ApiKey:otp?local.MELIPAYAMAK_CONSOLE_API_KEY:""};

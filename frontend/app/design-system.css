@@ -259,3 +259,15 @@ main.admin-login h1 { font-size:24px; } body:has(main.admin-login) { background:
 .ticket-thread-heading h2,.ticket-bubble a { overflow-wrap:anywhere; }
 .customer-file-upload summary { padding-block:.7rem; font-weight:700; cursor:pointer; }
 .customer-file-upload[open] summary { margin-block-end:.6rem; }
+
+.admin-content .notification-settings { display:grid; gap:16px; }
+.notification-settings :is(.notification-checks,.notification-test-feedback) { display:grid; gap:8px; }
+.notification-settings .notification-checks { grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); margin-block:8px 16px; }
+.notification-settings .check-field { min-height:40px; margin:0; }
+.notification-settings .check-field input { accent-color:var(--ui-brand); flex:none; }
+.notification-settings .panel > :is(details,ul,.table-wrap,.form-grid,.notice) { margin-block-start:12px; }
+.notification-settings fieldset { margin-block:14px; border:0; padding:0; }
+.notification-settings legend { color:var(--ui-ink); font-weight:650; }
+.notification-settings .notification-device-settings > .form-grid { grid-template-columns:minmax(0,1fr); }
+.notification-settings .notification-test-feedback:not(:empty) { margin-block-start:12px; justify-items:start; }
+.notification-settings .notification-test-feedback :is(.notice,.error-message) { margin:0; width:100%; overflow-wrap:anywhere; }

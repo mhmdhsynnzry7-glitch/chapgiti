@@ -89,9 +89,10 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await button(customer,"فعال‌سازی اعلان‌ها").click();
   await customer.getByText("درخواست ثبت شد.", {exact:false}).waitFor();
   await customer.getByText(device.slice(0,12), {exact:true}).waitFor();
-  let approvals = 0;
+  let approvals = 0, testDeviceReady = false, smsReady = false;
   await admin.route("**/api/admin/notifications/devices", route => route.fulfill({ json:{
-    available:false, ownerApprovalRequired:true, devices:[], pendingApprovals:approvals?[]:[{id:device,createdAt:new Date().toISOString()}]
+    available:false, ownerApprovalRequired:true, testAllowed:testDeviceReady,
+    devices:testDeviceReady?[{id:device,createdAt:new Date().toISOString(),active:true,current:true}]:[], pendingApprovals:approvals?[]:[{id:device,createdAt:new Date().toISOString()}]
   }}));
   await admin.route("**/api/admin/notifications/devices/"+device+"/approve", route => {
     assert.equal(route.request().method(),"POST"); approvals++; return route.fulfill({json:{ok:true}});
@@ -100,10 +101,11 @@ export async function smartNotificationUi(customer, admin, base, check) {
   const policy={pushEnabled:false,smsEnabled:false,orderEnabled:true,supportEnabled:true,waitMinutes:15,dailyPushLimit:500,dailySmsLimit:30,adminPhone:null,smsEvents:[]};
   await admin.route("**/api/admin/notifications/settings", route=>{
     if(route.request().method()==="PUT") saved=route.request().postDataJSON();
-    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:false,smsTestAvailable:false,smsTemplates:{NEW_ORDER:true},reportToday:[],report:[]}});
+    return route.fulfill({json:route.request().method()==="PUT"?{ok:true}:{policy:saved??policy,simulated:true,pushAvailable:true,smsAvailable:true,hasVerifiedAdminPhone:smsReady,smsTestAvailable:smsReady,smsTemplates:{NEW_ORDER:true},reportToday:[],report:[]}});
   });
   await admin.goto(base+"/admin/notification-settings");
   await admin.getByRole("heading",{name:"مدیریت اعلان‌ها"}).waitFor();
+  await admin.getByText("وضعیت الگوهای پیامک", {exact:true}).click();
   await admin.getByText("سفارش جدید · شناسه تنظیم شده", {exact:true}).waitFor();
   await admin.getByRole("heading", {name:"ارسال‌های امروز و ۳۰ روز گذشته"}).waitFor();
   await button(admin,"فعال‌سازی اعلان روی گوشی و مرورگر").click();
@@ -128,4 +130,56 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await button(admin,"ذخیرهٔ سیاست اعلان").click();
   await admin.getByText("سیاست اعلان‌ها ذخیره شد.").waitFor();
   check(saved?.pushEnabled && saved.waitMinutes===25 && saved.smsEvents.includes('quote.accepted') && saved.smsEvents.includes('order.rejected') && await button(admin,"آزمون پیامک مدیر").isDisabled(),"admin policy persists and self-test requires a verified configured destination");
+
+  smsReady = true;
+  testDeviceReady = true;
+  saved = { ...saved, smsEnabled:true, adminPhone:"09120000000" };
+  await button(admin, "بازخوانی وضعیت و گزارش").click();
+  await button(admin, "تازه‌سازی درخواست‌ها").click();
+  const sms = button(admin, "آزمون پیامک مدیر");
+  const push = button(admin, "آزمون پوش این دستگاه");
+  await push.waitFor();
+  let requests = 0, pushRequests = 0;
+  let smsStatus = {channel:"sms",state:"accepted",accepted:true,delivered:false,errorCode:null};
+  await admin.route("**/api/admin/notifications/test", async route => {
+    const body = route.request().postDataJSON();
+    assert.match(body.requestId, /^[0-9a-f-]{36}$/);
+    if (body.channel === "push") {
+      pushRequests++;
+      assert.equal(body.deviceId, device);
+      return route.fulfill({ json:{testId:43} });
+    }
+    requests++;
+    if (requests === 1) {
+      await new Promise(resolve => setTimeout(resolve,150));
+      return route.fulfill({ status:429, headers:{ "Retry-After":"2" }, json:{code:"RATE_LIMITED",error:"دوباره تلاش کنید."} });
+    }
+    assert.equal(body.deviceId, undefined);
+    return route.fulfill({ json:{testId:42} });
+  });
+  await admin.route("**/api/admin/notifications/test/42", route => route.fulfill({json:smsStatus}));
+  await admin.route("**/api/admin/notifications/test/43", route => route.fulfill({json:{channel:"push",state:"delivered",accepted:true,delivered:true,errorCode:null}}));
+  await sms.evaluate(element => { element.click(); element.click(); });
+  const timer = admin.getByRole("timer");
+  await timer.waitFor();
+  check(requests === 1 && await sms.isDisabled() && !await push.isDisabled() && /[۱۲]/.test(await timer.innerText()),
+    "double-click queues one HTTP request and Retry-After countdown disables SMS independently");
+  await push.click();
+  await admin.getByText("تحویل به دستگاه تأیید شد.",{exact:true}).waitFor();
+  await timer.waitFor({state:"hidden"});
+  await sms.click();
+  await admin.getByText("ملی‌پیامک درخواست را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.",{exact:true}).waitFor();
+  check(requests === 2 && pushRequests === 1, "Push continues during the SMS cooldown and acceptance is not displayed as handset delivery");
+  const smsSection = admin.getByRole("region", {name:"آزمون ملی‌پیامک"});
+  smsStatus = {channel:"sms",state:"failed",accepted:false,delivered:false,errorCode:"SMS_REJECTED"};
+  await button(smsSection, "بازخوانی وضعیت این آزمون").click();
+  await smsSection.getByRole("alert").filter({hasText:"ملی‌پیامک درخواست ارسال را رد کرد."}).waitFor();
+  smsStatus = {channel:"sms",state:"cancelled",accepted:false,delivered:false,errorCode:"SMS_TEST_ORDER_UNAVAILABLE"};
+  await button(smsSection, "بازخوانی وضعیت این آزمون").click();
+  await smsSection.getByRole("alert").filter({hasText:"سفارش آزمایشی در این دیتابیس پیدا نشد."}).waitFor();
+  check(true, "the accessible alert distinguishes provider rejection from an internal test-order failure");
+  await admin.setViewportSize({width:390,height:844});
+  const responsive = await admin.getByRole("region", {name:"سیاست و گزارش اعلان‌ها"}).evaluate(el =>
+    el.scrollWidth <= el.clientWidth + 1 && el.querySelector("label.check-field input").getBoundingClientRect().width > 12);
+  check(responsive, "Admin V2 notification cards stay within the mobile RTL viewport with normal checkbox controls");
 }

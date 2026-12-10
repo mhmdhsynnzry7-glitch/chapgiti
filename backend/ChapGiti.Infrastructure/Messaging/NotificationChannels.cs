@@ -39,5 +39,5 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0 && value <= 1000000 ? value : null;
     }
     public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone != null && !string.IsNullOrWhiteSpace(SmsTestOrderCode),
-        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null), OwnerApprovalRequired);
+        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null), OwnerApprovalRequired, AcceptanceProfile);
 }

@@ -67,7 +67,10 @@ public interface INotificationBrowser
 }
 
 public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false,
-    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null, bool OwnerApprovalRequired = false);
+    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null, bool OwnerApprovalRequired = false, bool AcceptanceProfile = false);
+
+public sealed record NotificationTestRegistration(long Id, bool IsNew);
+public sealed record NotificationTestStatus(string Channel, string State, string? ErrorCode, bool Accepted, bool Delivered);
 
 public interface INotificationManagement
 {
@@ -83,6 +86,7 @@ public interface INotificationManagement
     Task<bool> Approve(Guid deviceId);
     Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof);
     Task<bool> Revoke(NotificationRecipient recipient, Guid deviceId);
-    Task TestAdmin(string sessionId, string channel, Guid? deviceId);
+    Task<NotificationTestRegistration> TestAdmin(string sessionId, string channel, Guid? deviceId, Guid? requestId);
+    Task<NotificationTestStatus?> TestStatus(string sessionId, long id);
     Task<object> Report(bool today = false);
 }

@@ -2,7 +2,7 @@ using ChapGiti.Application.Notifications;
 
 namespace ChapGiti.Application.Features;
 
-public sealed class ExternalNotificationService(SessionService sessions, INotificationManagement management, INotificationBrowser browser)
+public sealed class ExternalNotificationService(SessionService sessions, INotificationManagement management, INotificationBrowser browser, IUnitOfWork unitOfWork)
 {
     private async Task<(NotificationRecipient Owner, string Session)> Actor(bool admin)
     {
@@ -96,14 +96,31 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             ok = true
         });
     }
-    public async Task<UseCaseResult> Test(string channel, Guid? id)
+    public async Task<UseCaseResult> Test(string? channel, Guid? id, Guid? requestId)
     {
         var actor = await Actor(true);
-        await sessions.Limit("notification-test", 3);
-        await management.TestAdmin(actor.Session, channel, id);
-        return UseCaseResult.Json(new
+        var validChannel = channel is "sms" or "push";
+        await sessions.Limit("notification-test-request-" + (validChannel ? channel : "invalid"), 60, TimeSpan.FromMinutes(5));
+        if (!validChannel || requestId == Guid.Empty || (channel == "push" ? id == null || id == Guid.Empty : id != null))
+            throw new UseCaseException(ErrorKind.Invalid, "کانال یا دستگاه آزمون معتبر نیست.", code: "NOTIFICATION_TEST_INVALID");
+
+        var acceptance = management.Configuration.AcceptanceProfile;
+        var job = await unitOfWork.Transaction(async () =>
         {
-            queued = true
+            var registration = await management.TestAdmin(actor.Session, channel!, id, requestId);
+            if (registration.IsNew)
+                await sessions.Limit("notification-test-send-" + channel, acceptance ? 10 : 3,
+                    TimeSpan.FromMinutes(acceptance ? 5 : 15));
+            return registration;
         });
+        return UseCaseResult.Json(new { queued = true, testId = job.Id });
+    }
+
+    public async Task<UseCaseResult> TestStatus(long id)
+    {
+        var actor = await Actor(true);
+        var status = await management.TestStatus(actor.Session, id) ??
+            throw new UseCaseException(ErrorKind.NotFound, "آزمون ارسال در این نشست پیدا نشد.");
+        return UseCaseResult.Json(status);
     }
 }

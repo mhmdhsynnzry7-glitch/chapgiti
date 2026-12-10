@@ -273,14 +273,14 @@ internal sealed partial class FakeStore : IOtpRepository, IAccountRepository, IS
     public Task Create(bool administrator,string hash,string id,long expires){Sessions.Add(hash,(id,expires));return Task.CompletedTask;}
     public Task Revoke(bool administrator,string hash){Sessions.Remove(hash);return Task.CompletedTask;}
     public Task RemoveExpired(bool administrator,long now)=>Task.CompletedTask;
-    public Task<long> IncrementRateLimit(string key,long now,long expires)
+    public Task<RateLimitWindow> IncrementRateLimit(string key,long now,long expires)
     {
         lock (limits)
         {
             var old=limits.GetValueOrDefault(key);
             var count=old.Expires>now?old.Count+1:1;
             limits[key]=(count,old.Expires>now?old.Expires:expires);
-            return Task.FromResult((long)count);
+            return Task.FromResult(new RateLimitWindow(count, limits[key].Expires));
         }
     }
     public Task Audit(string id,string actor,string action,string createdAt) { Audits.Add(actor+":"+action); return Task.CompletedTask; }

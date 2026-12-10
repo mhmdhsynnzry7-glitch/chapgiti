@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { api } from "@/lib/api-client";
 import { consentToPush, preparePushfa } from "@/lib/pushfa";
+import { NotificationTestFeedback, useNotificationTest } from "./notification-test";
 
 type Device = { id: string; createdAt: string; active: boolean; current: boolean };
 type Preferences = { devices: Device[]; ownerApprovalRequired?: boolean; pendingApprovals?: Pick<Device, "id" | "createdAt">[]; available: boolean; simulated: boolean; testAllowed?: boolean; publicKey: string | null };
@@ -15,6 +16,10 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
   const [data, setData] = useState<Preferences>();
   const [sdkState, setSdkState] = useState<"loading" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const pushTest = useNotificationTest("push");
+  const primary = admin ? "button" : "btn btn-primary";
+  const secondary = admin ? "button button-outline" : "btn btn-outline";
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<DeviceProof | null>(null);
   const reload = useCallback(async () => setData(await api<Preferences>(root)), [root]);
@@ -40,11 +45,11 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
           await preparePushfa(value.publicKey);
           if (active) setSdkState("ready");
         } catch (error) {
-          if (active) { setSdkState("error"); setMessage(error instanceof Error ? error.message : "آماده‌سازی مرورگر انجام نشد."); }
+          if (active) { setSdkState("error"); setError(error instanceof Error ? error.message : "آماده‌سازی مرورگر انجام نشد."); }
         }
       }
     })
-      .catch(() => { if (active) setMessage("وضعیت دستگاه‌ها دریافت نشد."); });
+      .catch(() => { if (active) setError("وضعیت دستگاه‌ها دریافت نشد."); });
     return () => { active = false; };
   }, [open, root]);
 
@@ -52,8 +57,9 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
     if (busy) return;
     setBusy(true);
     setMessage("");
+    setError("");
     try { await operation(); }
-    catch (error) { setMessage(error instanceof Error ? error.message : "درخواست انجام نشد."); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "درخواست انجام نشد."); }
     finally { setBusy(false); }
   }
 
@@ -88,14 +94,9 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
     setMessage("ارسال به این دستگاه قطع شد.");
   }
 
-  async function test(id: string) {
-    await post("admin/notifications/test", { channel: "push", deviceId: id });
-    setMessage("آزمون پوش در صف ثبت شد.");
-  }
-
   return (
-    <section className="portal-card notification-device-settings" aria-label="دستگاه‌های اعلان">
-      <button className="text-link" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <section className={(admin ? "panel" : "portal-card") + " notification-device-settings"} aria-label="دستگاه‌های اعلان">
+      <button className={admin ? secondary : "text-link"} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         فعال‌سازی اعلان روی گوشی و مرورگر
       </button>
       {open && <div className="form-grid">
@@ -106,15 +107,15 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
             <Image src="/brand/chap-giti-symbol.png" width={40} height={40} alt="چاپ گیتی" />
             <p>می‌خواهید از وضعیت سفارش‌ها و پیام‌های جدید چاپ گیتی مطلع شوید؟</p>
             <div className="form-actions">
-              <button className="btn btn-primary" type="button" disabled={busy || sdkState === "loading"} onClick={() => void act(enroll)}>
+              <button className={primary} type="button" disabled={busy || sdkState === "loading"} onClick={() => void act(enroll)}>
                 {sdkState === "error" ? "تلاش مجدد برای اتصال" : "فعال‌سازی اعلان‌ها"}
               </button>
-              <button className="btn btn-outline" type="button" disabled={busy} onClick={() => setOpen(false)}>فعلاً نه</button>
+              <button className={secondary} type="button" disabled={busy} onClick={() => setOpen(false)}>فعلاً نه</button>
             </div>
           </div>
         )}
         {data?.simulated && <p>حالت آزمایشی فعال است. این دستگاه پیام خارجی دریافت نمی‌کند.</p>}
-        {proof && <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void act(confirm)}>
+        {proof && <button className={primary} type="button" disabled={busy} onClick={() => void act(confirm)}>
           تأیید اتصال این دستگاه به حساب من
         </button>}
         {data?.devices.map(device => (
@@ -122,7 +123,8 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
             <span>{device.current ? "این مرورگر" : "دستگاه دیگر"} · {device.active ? "فعال" : "در انتظار تأیید یا ورود مجدد"} · {new Date(device.createdAt).toLocaleDateString("fa-IR")}</span>
             {data.ownerApprovalRequired && device.current && !device.active && <span>کد درخواست این مرورگر <bdi>{device.id.slice(0, 12)}</bdi></span>}
             <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => revoke(device.id))}>قطع اتصال</button>
-            {admin && data.testAllowed && device.active && <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => test(device.id))}>آزمون پوش این دستگاه</button>}
+            {admin && data.testAllowed && device.active && <button type="button" className={secondary} aria-describedby="notification-push-test-feedback"
+              disabled={busy || pushTest.blocked} onClick={() => void pushTest.send(device.id)}>آزمون پوش این دستگاه</button>}
           </div>
         ))}
         {admin && data?.ownerApprovalRequired && <div className="form-grid">
@@ -131,7 +133,7 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
           <button type="button" className="text-link" disabled={busy} onClick={() => void act(reload)}>تازه‌سازی درخواست‌ها</button>
           {data.pendingApprovals?.map(candidate => <div className="quote-row" key={candidate.id}>
             <bdi>{candidate.id.slice(0, 12)}</bdi>
-            <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void act(async () => {
+            <button type="button" className={secondary} disabled={busy} onClick={() => void act(async () => {
               await post(root + "/" + candidate.id + "/approve", {});
               await reload();
               setMessage("درخواست تأیید شد. اعلان اتصال را روی دستگاه آزمایشی باز کنید.");
@@ -139,7 +141,9 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
           </div>)}
         </div>}
         {data?.devices.length === 0 && <p>دستگاهی به این حساب متصل نیست.</p>}
-        <p role="status">{message}</p>
+        {admin && <NotificationTestFeedback id="notification-push-test-feedback" test={pushTest} />}
+        {message && <p className={admin ? "notice" : undefined} role="status">{message}</p>}
+        {error && <p className="error-message" role="alert">{error}</p>}
       </div>}
     </section>
   );

@@ -68,7 +68,8 @@ internal static class ApiScenarios
                 "GET api/admin/portfolio","PUT api/admin/portfolio","POST api/admin/banner-assets","GET api/admin/articles",
                 "POST api/admin/articles","PUT api/admin/articles/{id}","POST api/admin/seed","GET api/admin/tickets",
                 "GET api/admin/orders/{id}","PATCH api/admin/orders/{id}","POST api/admin/orders/{id}/open","POST api/admin/orders/{id}/notes","GET api/admin/activity","GET api/admin/files/{id}","PATCH api/admin/messages/{id}",
-                "GET api/admin/tickets/{id}","PATCH api/admin/tickets/{id}","POST api/admin/tickets/{id}/messages"
+                "GET api/admin/tickets/{id}","PATCH api/admin/tickets/{id}","POST api/admin/tickets/{id}/messages",
+                "GET api/admin/notifications/test/{id}"
             };
             check(expected.All(routes.Contains),"every legacy dispatcher method/URL is represented by a Controller");
             var actions=endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText+" "+
@@ -77,7 +78,8 @@ internal static class ApiScenarios
             foreach(var route in routes.Where(x=>x.Contains("api/admin/")))
             {
                 var parts=route.Split(' ',2);
-                await Expect(parts[0],"/"+parts[1].Replace("{id}",Guid.NewGuid().ToString()),parts[0]=="GET"?null:new{},401,false);
+                var id = parts[1] == "api/admin/notifications/test/{id}" ? "1" : Guid.NewGuid().ToString();
+                await Expect(parts[0],"/"+parts[1].Replace("{id}",id),parts[0]=="GET"?null:new{},401,false);
             }
             await Expect("GET","/health");
             await Expect("GET","/api/public/bootstrap");

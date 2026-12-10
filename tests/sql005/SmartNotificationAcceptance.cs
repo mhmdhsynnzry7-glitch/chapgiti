@@ -120,12 +120,20 @@ internal static class SmartNotificationAcceptance
         await checks.Request(admin, "DELETE", "admin/notifications/devices/" + firstDevice, expected:404);
         await checks.Request(customer, "DELETE", "customer/notifications/devices/" + adminDevice, expected:404);
         await checks.Request(admin, "POST", "admin/notifications/test", new { channel="push", deviceId=firstDevice },503);
-        await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" },503);
+        var missingOrder = await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" },503);
+        checks.Check(missingOrder["code"]?.ToString() == "NOTIFICATION_TEST_ORDER_UNAVAILABLE" && channels.Sms.Messages.Count == 0,
+            "missing test order is diagnosed before sending to MelliPayamak");
         var order = await fixtures.LegacyOrder("review", null, modern:true);
         var trackingCode = (await database.Read("SELECT code FROM dbo.Orders WHERE id=@p0", order))!.Str("code");
         host.ConfigureSmsTestOrder(trackingCode);
-        await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" });
+        var smsTest = await checks.Request(admin, "POST", "admin/notifications/test", new { channel="sms" });
+        var testPath = "admin/notifications/test/" + smsTest["testId"];
+        var queued = await checks.Request(admin, "GET", testPath);
+        await checks.Request(customer, "GET", testPath, expected:401);
         await Drain();
+        var providerAccepted = await checks.Request(admin, "GET", testPath);
+        checks.Check(queued["state"]?.ToString() == "pending" && providerAccepted["accepted"]!.GetValue<bool>() &&
+            !providerAccepted["delivered"]!.GetValue<bool>(), "SMS status distinguishes waiting for the worker, provider acceptance, and unconfirmed handset delivery");
         checks.Check(channels.Sms.Messages.Single() is { } testSms && testSms.Address == OrderWorkflowFixtures.OtherPhone &&
             testSms.Sms == new OrderSms(OrderSmsTemplate.NEW_ORDER, trackingCode), "admin self-test uses the real configured order code and verified destination");
         using (var forged = await guest.PostAsync("/api/notifications/boomerang", null))
@@ -316,6 +324,8 @@ internal static class SmartNotificationAcceptance
         checks.Check(report["report"]!.AsArray().Count>0, "administrator receives persisted grouped delivery statistics");
         checks.Check(report["reportToday"]!.AsArray().Any(row => row!["channel"]!.ToString() == "sms" && row["attempted"]!.GetValue<int>() > 0) &&
             report["smsTemplates"]!.AsObject().Count == 7, "admin gets daily dispatch figures and seven readiness flags without credentials");
+        await NotificationTestQuotaAcceptance.Run(database, checks, trackingCode, host, admin, adminDevice);
+
         string? lastReply = null;
         for (var round = 0; round < 4; round++)
         {

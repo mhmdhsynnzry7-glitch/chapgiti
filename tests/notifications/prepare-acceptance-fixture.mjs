@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { buildBackend, cli } from "../../scripts/dotnet-runtime.mjs";
+import { acceptanceSmsOrderCode } from "../../scripts/notification-acceptance-fixture.mjs";
 
 const root=fileURLToPath(new URL("../../",import.meta.url));
 process.chdir(root);
@@ -47,6 +48,20 @@ async function prepare() {
     await cli(["--acceptance-init"],env,{development:true,input:password});
   }
   await cli(["--check"],env,{development:true});
-  console.log("Verified synthetic LocalDB and its administrator. No provider worker started.");
+  // Only this named synthetic catalog can get the reserved SMS order. It has no customer or deliverable phone.
+  sql(catalog, `
+    IF ISNULL(CONVERT(int,SERVERPROPERTY('IsLocalDB')),0)<>1 OR DB_NAME()<>N'ChapGiti_NotificationAcceptance'
+      OR EXISTS(SELECT 1 FROM sys.databases WHERE database_id>4 AND name<>N'ChapGiti_NotificationAcceptance')
+      THROW 50000,'Unexpected SMS fixture target',1;
+    SET XACT_ABORT ON;
+    BEGIN TRAN;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE code='${acceptanceSmsOrderCode}')
+      INSERT dbo.Orders (id,code,customer,phone,title,service,spec,estimate,status,created_at,updated_at,workflow_version)
+      VALUES ('d17427f6-ec65-44c1-8c85-ed46474d160e','${acceptanceSmsOrderCode}',N'Synthetic SMS test','',N'Synthetic SMS test','book-printing','{}',0,'cancelled',SYSUTCDATETIME(),SYSUTCDATETIME(),2);
+    IF NOT EXISTS (SELECT 1 FROM dbo.Orders WHERE code='${acceptanceSmsOrderCode}'
+      AND id='d17427f6-ec65-44c1-8c85-ed46474d160e' AND customer_id IS NULL AND phone='')
+      THROW 50000,'Unexpected SMS fixture order',1;
+    COMMIT;`.replaceAll("\n", " "));
+  console.log("Verified synthetic LocalDB, administrator and SMS test order. No provider worker started.");
 }
 prepare().catch(e=>{console.error(e.message);process.exitCode=1;});

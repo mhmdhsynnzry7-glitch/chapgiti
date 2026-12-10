@@ -141,8 +141,9 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     public async Task<bool> Revoke(NotificationRecipient r, Guid id) =>
         await Owned(r).Where(d => d.Id == id).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, d => d.RevokedAt ?? Now)) == 1;
 
-    private Task Queue(string? notification, Guid? device, string? session, string channel, string purpose, string key, DateTime due, DateTime expires, long? version) =>
-        db.Insert(new NotificationDispatch
+    private async Task<long> Queue(string? notification, Guid? device, string? session, string channel, string purpose, string key, DateTime due, DateTime expires, long? version)
+    {
+        var job = new NotificationDispatch
         {
             NotificationId = notification,
             DeviceId = device,
@@ -155,7 +156,10 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             ExpiresAt = expires,
             State = "pending",
             OrderVersion = version
-        });
+        };
+        await db.Insert(job);
+        return job.Id;
+    }
 
     public async Task Enqueue(StoredNotification n)
     {
@@ -187,24 +191,56 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             await Queue(item.Id, null, null, "sms", sms, channels.SmsDispatchPrefix + item.Id, sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
     }
 
-    public Task TestAdmin(string sessionId, string channel, Guid? device) => db.Transaction(async () =>
+    public async Task<NotificationTestRegistration> TestAdmin(string sessionId, string channel, Guid? device, Guid? requestId)
     {
-        var settings = await Policy();
-        var identity = await db.Context.AuthSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-        if (identity.LegacyAdminEmail == null || !channels.TestDeliveryAllowed)
+        // The API commits queue registration and the send quota together. This lock serializes replays.
+        await db.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource=@p0,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; IF @r<0 THROW 51073,'Test registration busy',1;",
+            "ChapGiti.NotificationTest." + channel);
+        var prefix = channel == "sms" ? channels.SmsDispatchPrefix : "";
+        var key = prefix + "test/" + channel + "/" + sessionId + "/" + (requestId ?? Guid.NewGuid()).ToString("N");
+        if (requestId != null && await db.Context.NotificationOutbox.AsNoTracking().SingleOrDefaultAsync(q => q.DispatchKey == key) is { } existing)
+        {
+            if (existing.DeviceId != device)
+                throw new UseCaseException(ErrorKind.Conflict, "این درخواست آزمون برای دستگاه دیگری ثبت شده است.", code: "NOTIFICATION_TEST_DEVICE_CONFLICT");
+            return new(existing.Id, false);
+        }
+
+        var now = Now;
+        var instant = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var identity = await db.Context.AuthSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == sessionId && s.RevokedAt == null && s.Expires > instant);
+        if (identity?.LegacyAdminEmail == null || !channels.TestDeliveryAllowed)
             throw Unavailable();
+        var settings = await Policy();
         if (channel == "push")
         {
-            if (!channels.Push || !settings.PushEnabled || device == null || !await Active(new("admin", identity.LegacyAdminEmail)).AnyAsync(d => d.Id == device))
+            if (!channels.Push || !settings.PushEnabled)
                 throw Unavailable();
+            if (!await Active(new("admin", identity.LegacyAdminEmail)).AnyAsync(d => d.Id == device))
+                throw new UseCaseException(ErrorKind.Unavailable, "دستگاه فعال و تأییدشده برای آزمون پوش در دسترس نیست.", code: "NOTIFICATION_TEST_DEVICE_UNAVAILABLE");
         }
-        else if (channel != "sms" || device != null || !Configuration.SmsTestAvailable || !settings.SmsEnabled ||
-            VerifiedAdmin(settings) == null || await VerifiedTestOrderCode() == null)
-            throw Unavailable();
-        var prefix = channel == "sms" ? channels.SmsDispatchPrefix : "";
-        await Queue(null, device, sessionId, channel, "test", prefix + "test/" + Guid.NewGuid(), Now, Now.AddMinutes(10), null);
-        return true;
-    });
+        else
+        {
+            if (!channels.Sms)
+                throw new UseCaseException(ErrorKind.Unavailable, "پیکربندی ملی‌پیامک برای آزمون کامل نیست.", code: "NOTIFICATION_TEST_SMS_CONFIG");
+            if (!settings.SmsEnabled || VerifiedAdmin(settings) is not string phone || !channels.CanSendPhone(phone))
+                throw new UseCaseException(ErrorKind.Unavailable, "سیاست پیامک را فعال کنید و شمارهٔ آزمایشی تأییدشدهٔ مدیر را ذخیره کنید.", code: "NOTIFICATION_TEST_SMS_DESTINATION");
+            if (await VerifiedTestOrderCode() == null)
+                throw new UseCaseException(ErrorKind.Unavailable, "کد پیگیری سفارش آزمایشی در این دیتابیس پیدا نشد.", code: "NOTIFICATION_TEST_ORDER_UNAVAILABLE");
+        }
+
+        var cap = channel == "push" ? settings.DailyPushLimit : settings.DailySmsLimit;
+        if (await db.Context.NotificationOutbox.CountAsync(q => q.Channel == channel && q.StartedAt >= now.Date) >= cap)
+            throw new UseCaseException(ErrorKind.Conflict, "سقف روزانهٔ ارسال این کانال تکمیل شده است.", code: "NOTIFICATION_TEST_DAILY_LIMIT");
+        var id = await Queue(null, device, sessionId, channel, "test", key, now, now.AddMinutes(10), null);
+        return new(id, true);
+    }
+
+    public Task<NotificationTestStatus?> TestStatus(string sessionId, long id) =>
+        db.Context.NotificationOutbox.AsNoTracking()
+            .Where(q => q.Id == id && q.SessionId == sessionId && q.Purpose == "test")
+            .Select(q => new NotificationTestStatus(q.Channel, q.State, q.ErrorCode, q.AcceptedAt != null, q.DeliveredAt != null))
+            .SingleOrDefaultAsync();
+
     public async Task<object> Report(bool today = false)
     {
         var now = Now;

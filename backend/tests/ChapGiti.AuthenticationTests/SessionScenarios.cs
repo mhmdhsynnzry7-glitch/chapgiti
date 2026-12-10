@@ -9,8 +9,23 @@ internal static class SessionScenarios
     {
         var limiter=new FakeStore();
         var counts=await Task.WhenAll(Enumerable.Range(0,100).Select(_=>Task.Run(()=>limiter.IncrementRateLimit("parallel-test",1,3000))));
-        check(counts.Order().SequenceEqual(Enumerable.Range(1,100).Select(i=>(long)i)),
+        check(counts.Select(window => window.Count).Order().SequenceEqual(Enumerable.Range(1,100).Select(i=>(long)i)),
             "concurrent authentication fixtures account for every request in one rate-limit window");
+        var quota = new AuthFixture();
+        await quota.Sessions.Limit("short-window", 1, TimeSpan.FromMinutes(5));
+        quota.Clock.Advance(73);
+        try
+        {
+            await quota.Sessions.Limit("short-window", 1, TimeSpan.FromMinutes(5));
+            check(false, "expected the second request to hit its limit");
+        }
+        catch (UseCaseException error)
+        {
+            check(error.Kind == ErrorKind.TooManyRequests && error.RetryAfterSeconds == 227,
+                "retry time is calculated from stored window expiry, with no reset on rejection");
+        }
+        quota.Clock.Advance(227);
+        await quota.Sessions.Limit("short-window", 1, TimeSpan.FromMinutes(5));
         var f=new AuthFixture();f.Existing(true);
         await f.Accounts.LoginCustomer(new(){["phone"]=AuthFixture.Phone,["password"]=AuthFixture.Password});
         var oldAccess=f.Request.CustomerToken!;var oldRefresh=f.Request.RefreshToken!;

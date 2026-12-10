@@ -165,16 +165,19 @@ public sealed class SessionService(
         request.SetRefreshToken("", TimeSpan.Zero, admin);
     }
 
-    public async Task Limit(string scope, int max)
+    public Task Limit(string scope, int max, TimeSpan? duration = null) =>
+        LimitSubject(scope, request.ClientAddress, max, duration);
+
+    public async Task LimitSubject(string scope, string subject, int max, TimeSpan? duration = null)
     {
-        var key = scope + ":" + Digest(request.ClientAddress);
-        if (await repository.IncrementRateLimit(key, Now, Now + 900000) > max)
-            throw new UseCaseException(ErrorKind.TooManyRequests, "تعداد درخواست‌ها زیاد است. ۱۵ دقیقه دیگر تلاش کنید.");
-    }
-    public async Task LimitSubject(string scope, string subject, int max)
-    {
-        if (await repository.IncrementRateLimit(scope + ":" + Digest(subject), Now, Now + 900000) > max)
-            throw new UseCaseException(ErrorKind.TooManyRequests, "تعداد تلاش‌ها زیاد است. ۱۵ دقیقه دیگر تلاش کنید.");
+        var now = Now;
+        var window = await repository.IncrementRateLimit(scope + ":" + Digest(subject), now,
+            now + (long)(duration ?? TimeSpan.FromMinutes(15)).TotalMilliseconds);
+        if (window.Count > max)
+        {
+            var seconds = (int)Math.Max(1, Math.Ceiling((window.ExpiresAt - Now) / 1000d));
+            throw new UseCaseException(ErrorKind.TooManyRequests, "تعداد درخواست‌ها زیاد است. پس از پایان زمان انتظار دوباره تلاش کنید.", seconds);
+        }
     }
     public Task Audit(string actor, string action) => repository.Audit(Input.NewId(), actor, action, Input.Now());
     private static UseCaseException Expired() => new(ErrorKind.Unauthenticated, "نشست منقضی شده است. دوباره وارد شوید.");

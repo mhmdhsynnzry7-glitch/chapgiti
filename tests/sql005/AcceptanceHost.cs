@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
 using ChapGiti.Api.Http;
 using ChapGiti.Application.Abstractions;
@@ -13,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ChapGiti.SqlAcceptanceTests;
 
-internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
+internal sealed class AcceptanceHost(WebApplication app, X509Certificate2? localCertificate) : IAsyncDisposable
 {
     internal string? PresenceProbeKey { get; private set; }
     public string Origin => app.Urls.Single();
@@ -26,12 +28,16 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
     public void RequireOwnerApproval(bool required) => app.Configuration["Notifications:RequireDeviceApproval"] = required.ToString();
     public void ConfigureSmsTestOrder(string? code) => app.Configuration["NOTIFICATIONS_SMS_TEST_ORDER_CODE"] = code;
     public HttpClient Client(CookieContainer? cookies=null) {
-        var client=new HttpClient(new HttpClientHandler { UseCookies=true,CookieContainer=cookies??new() }) { BaseAddress=new Uri(Origin) };
+        var handler = new HttpClientHandler { UseCookies=true, CookieContainer=cookies??new() };
+        if (localCertificate != null)
+            handler.ServerCertificateCustomValidationCallback = (request, certificate, _, _) =>
+                request.RequestUri?.IsLoopback == true && certificate?.Thumbprint == localCertificate.Thumbprint;
+        var client = new HttpClient(handler) { BaseAddress=new Uri(Origin) };
         client.DefaultRequestHeaders.Add("Origin",Origin);return client;
     }
-    public static async Task<AcceptanceHost> Start(IsolatedDatabase database, SmartNotificationTransports? delivery = null)
+    public static async Task<AcceptanceHost> Start(IsolatedDatabase database, SmartNotificationTransports? delivery = null, bool notificationAcceptance = false)
     {
-        var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Development",ContentRootPath=AppContext.BaseDirectory,Args=[]});
+        var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName=notificationAcceptance ? "NotificationAcceptance" : "Development",ContentRootPath=AppContext.BaseDirectory,Args=[]});
         builder.Configuration.Sources.Clear();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
             ["ConnectionStrings:SqlServer"]=database.ConnectionString(),["Site:Url"]="http://127.0.0.1",
@@ -39,13 +45,32 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
             ["Otp:ApiKey"]="isolated-sql-fixture-only-not-a-real-provider-key",
             ["Storage:Root"]=Path.Combine(database.DirectoryPath,"unused-private-storage")
         });
-        builder.Logging.ClearProviders();builder.Logging.AddProvider(new SafeErrors());builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();builder.Logging.AddProvider(new SafeErrors());
+        X509Certificate2? localCertificate = null;
+        if (notificationAcceptance)
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var now = DateTimeOffset.UtcNow;
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, critical: false));
+            using var selfSigned = request.CreateSelfSigned(now.AddMinutes(-1), now.AddHours(1));
+            localCertificate = X509CertificateLoader.LoadPkcs12(selfSigned.Export(X509ContentType.Pkcs12), null, X509KeyStorageFlags.UserKeySet);
+            builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0,
+                listener => listener.UseHttps(localCertificate)));
+        }
+        else
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddInfrastructure();builder.Services.AddChapGitiApi();
         builder.Services.AddSingleton<ISmsNotifier, NoSms>();builder.Services.AddSingleton<IOtpSender, NoOtp>();
         if (delivery != null)
         {
             builder.Configuration["NOTIFICATIONS_PROVIDER_MODE"] = "Mock";
             builder.Configuration["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] = OrderWorkflowFixtures.OtherPhone;
+            if (notificationAcceptance)
+            {
+                builder.Configuration["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "true";
+                builder.Configuration["NOTIFICATIONS_ACCEPTANCE_PHONE"] = OrderWorkflowFixtures.OtherPhone;
+            }
             var worker = builder.Services.Single(s => s.ImplementationType == typeof(ChapGiti.Infrastructure.Messaging.NotificationWorker));
             builder.Services.Remove(worker); // Drive each real reservation deterministically, without sleeping.
             Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<ChapGiti.Application.Notifications.INotificationTransport>(builder.Services);
@@ -55,7 +80,7 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         var app=builder.Build();
         // Check the very same scoped SqlStore connection used by services before each API operation.
         app.Use(async (context,next)=>{await database.Guard(context.RequestServices.GetRequiredService<SqlStore>());await next(context);});
-        var host = new AcceptanceHost(app);
+        var host = new AcceptanceHost(app, localCertificate);
         if (delivery != null)
         {
             host.PresenceProbeKey = Guid.NewGuid().ToString("N");
@@ -64,7 +89,7 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
         app.MapChapGitiApi();await app.StartAsync();builder.Configuration["Site:Url"]=app.Urls.Single();
         return host;
     }
-    public async ValueTask DisposeAsync(){await app.StopAsync();await app.DisposeAsync();}
+    public async ValueTask DisposeAsync(){await app.StopAsync();await app.DisposeAsync();localCertificate?.Dispose();}
     private sealed class NoSms : ISmsNotifier {
         public SmsAvailability Availability=>new(false,false,false);
         public Task Notify(string orderId,string code,string phone,string status,string eventId)=>Task.CompletedTask;

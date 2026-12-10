@@ -231,8 +231,13 @@ internal sealed partial class NotificationDeliveryStore
             ? "PUSH_DELIVERED" : null;
     }
 
-    private Task<string?> VerifiedTestOrderCode() =>
-        db.Context.Orders.AsNoTracking().Where(o => o.Code == channels.SmsTestOrderCode).Select(o => o.Code).SingleOrDefaultAsync();
+    private async Task<string?> VerifiedTestOrderCode()
+    {
+        var code = channels.SmsTestOrderCode?.Trim();
+        if (code == null || !System.Text.RegularExpressions.Regex.IsMatch(code, @"\A[A-Za-z0-9-]{1,20}\z"))
+            return null;
+        return await db.Context.Orders.AsNoTracking().Where(o => o.Code == code).Select(o => o.Code).SingleOrDefaultAsync();
+    }
 
     private string? VerifiedAdmin(DeliveryPolicy p) => p.AdminPhone == channels.VerifiedPhone ? p.AdminPhone : null;
 
