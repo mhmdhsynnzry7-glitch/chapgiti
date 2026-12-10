@@ -43,7 +43,7 @@ public enum DeliveryOutcome
 }
 
 public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Receipt = null, string? ErrorCode = null);
-public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId, OrderSms? Sms = null);
+public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId, OrderSms? Sms = null, Guid? ApprovedSubscriber = null);
 
 public interface INotificationTransport
 {
@@ -67,7 +67,7 @@ public interface INotificationBrowser
 }
 
 public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false,
-    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null);
+    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null, bool OwnerApprovalRequired = false);
 
 public interface INotificationManagement
 {
@@ -79,6 +79,8 @@ public interface INotificationManagement
     Task SavePolicy(DeliveryPolicy policy);
     Task<object> Devices(NotificationRecipient recipient, string? browserHash);
     Task<Guid> Enroll(string sessionId, string browserHash, Guid subscriber);
+    Task<object> PendingApprovals();
+    Task<bool> Approve(Guid deviceId);
     Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof);
     Task<bool> Revoke(NotificationRecipient recipient, Guid deviceId);
     Task TestAdmin(string sessionId, string channel, Guid? deviceId);

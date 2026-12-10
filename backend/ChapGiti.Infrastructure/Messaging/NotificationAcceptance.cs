@@ -34,9 +34,4 @@ public static class NotificationAcceptance
         config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS") &&
         System.Text.RegularExpressions.Regex.IsMatch(phone, @"\A09[0-9]{9}\z") &&
         phone == config["NOTIFICATIONS_ACCEPTANCE_PHONE"];
-
-    public static bool DeviceAllowed(IConfiguration config, string device) =>
-        config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS") &&
-        Guid.TryParseExact(config["NOTIFICATIONS_ACCEPTANCE_SUBSCRIBER_ID"], "D", out var allowed) &&
-        allowed != Guid.Empty && Guid.TryParseExact(device, "D", out var actual) && actual == allowed;
 }

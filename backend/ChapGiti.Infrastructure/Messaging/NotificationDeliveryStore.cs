@@ -28,6 +28,28 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         return true;
     });
 
+    private const string RequestPrefix = "request/";
+    private const string ProofPrefix = "proof/";
+    private const string ApprovalPrefix = "owner-enroll/";
+
+    private Guid? EnrollmentAddress(NotificationDevice device, string key)
+    {
+        if (key == "enroll/" + device.Id && !channels.OwnerApprovalRequired)
+            return device.SubscriberId; // Existing unexpired enrollment created by an earlier release.
+        var prefix = channels.OwnerApprovalRequired ? ApprovalPrefix : ProofPrefix;
+        if (!key.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var address = approval.ReadSubscriber(device.Id, key[prefix.Length..]);
+        return address is Guid id && PendingIdentity(device.SessionId, device.BrowserHash, id) == device.SubscriberId ? id : null;
+    }
+
+    private static Guid PendingIdentity(string session, string browser, Guid subscriber)
+    {
+        var input = System.Text.Encoding.UTF8.GetBytes($"{session}/{browser}/{subscriber:D}");
+        return new Guid(System.Security.Cryptography.SHA256.HashData(input).AsSpan(0, 16));
+    }
+    private IQueryable<Guid?> ApprovedDevices => db.Context.NotificationOutbox
+        .Where(q => q.Purpose == "enroll" && q.DispatchKey.StartsWith(ApprovalPrefix)).Select(q => q.DeviceId);
+
     private IQueryable<NotificationDevice> Owned(NotificationRecipient r) =>
         from d in db.Context.NotificationDevices
         join s in db.Context.AuthSessions on d.SessionId equals s.Id
@@ -37,7 +59,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     private IQueryable<NotificationDevice> Active(NotificationRecipient r)
     {
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        return Owned(r).Where(d => d.VerifiedAt != null && d.RevokedAt == null &&
+        return Owned(r).Where(d => (!channels.OwnerApprovalRequired || ApprovedDevices.Contains(d.Id)) && d.VerifiedAt != null && d.RevokedAt == null &&
             db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > now));
     }
     public async Task<object> Devices(NotificationRecipient r, string? browserHash) =>
@@ -46,7 +68,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             d.Id,
             d.CreatedAt,
             current = d.BrowserHash == browserHash,
-            active = d.VerifiedAt != null && db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > clock.GetUtcNow().ToUnixTimeMilliseconds())
+            active = (!channels.OwnerApprovalRequired || ApprovedDevices.Contains(d.Id)) && d.VerifiedAt != null && db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > clock.GetUtcNow().ToUnixTimeMilliseconds())
         }).ToListAsync();
 
     public Task DetachBrowser(string browserHash) => db.Context.NotificationDevices.Where(d => d.BrowserHash == browserHash && d.RevokedAt == null)
@@ -57,27 +79,64 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         var policy = await Policy();
         if (!channels.Push || !policy.PushEnabled)
             throw Unavailable();
-        var current = await db.Context.NotificationDevices.FirstOrDefaultAsync(d => d.SessionId == sessionId && d.BrowserHash == browserHash && d.SubscriberId == subscriber && d.RevokedAt == null &&
-            (d.VerifiedAt != null || d.CreatedAt > Now.AddMinutes(-10)));
+        var pendingId = PendingIdentity(sessionId, browserHash, subscriber);
+        var current = await db.Context.NotificationDevices.FirstOrDefaultAsync(d => d.SessionId == sessionId && d.BrowserHash == browserHash && (d.VerifiedAt != null ? d.SubscriberId == subscriber : (d.SubscriberId == pendingId || !channels.OwnerApprovalRequired && d.SubscriberId == subscriber)) && d.RevokedAt == null &&
+            (d.VerifiedAt != null ? !channels.OwnerApprovalRequired || ApprovedDevices.Contains(d.Id) : d.CreatedAt > Now.AddMinutes(-10)));
         if (current != null)
             return current.Id;
-        var d = new NotificationDevice { Id = Guid.NewGuid(), SubscriberId = subscriber, SessionId = sessionId, BrowserHash = browserHash, CreatedAt = Now };
+        var d = new NotificationDevice { Id = Guid.NewGuid(), SubscriberId = pendingId, SessionId = sessionId, BrowserHash = browserHash, CreatedAt = Now };
         await db.Insert(d);
-        await Queue(null, d.Id, sessionId, "push", "enroll", "enroll/" + d.Id, Now, Now.AddMinutes(10), null);
+        var expires = d.CreatedAt.AddMinutes(10);
+        var key = (channels.OwnerApprovalRequired ? RequestPrefix : ProofPrefix) + approval.ProtectSubscriber(d.Id, subscriber);
+        await Queue(null, d.Id, sessionId, "push", "enroll", key, channels.OwnerApprovalRequired ? expires : Now, expires, null);
         return d.Id;
     });
+    private IQueryable<NotificationDevice> PendingDevices()
+    {
+        var cutoff = Now.AddMinutes(-10);
+        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        return db.Context.NotificationDevices.Where(d => d.CreatedAt > cutoff && d.RevokedAt == null && d.VerifiedAt == null &&
+            db.Context.AuthSessions.Any(s => s.Id == d.SessionId && s.RevokedAt == null && s.Expires > now));
+    }
+
+    public async Task<object> PendingApprovals() => await PendingDevices()
+        .Where(d => db.Context.NotificationOutbox.Any(q => q.DeviceId == d.Id && q.DispatchKey.StartsWith(RequestPrefix))).OrderByDescending(d => d.CreatedAt).Take(100)
+        .Select(d => new { d.Id, d.CreatedAt }).ToListAsync();
+
+    public Task<bool> Approve(Guid deviceId) => db.Transaction(async () =>
+    {
+        if (!channels.OwnerApprovalRequired || !channels.Push || !(await Policy()).PushEnabled)
+            return false;
+        // Serialize repeated approvals before checking the unique enrollment dispatch.
+        await db.One("SELECT id FROM dbo.Notification_Devices WITH(UPDLOCK,HOLDLOCK) WHERE id=@p0", deviceId);
+        var device = await PendingDevices().SingleOrDefaultAsync(d => d.Id == deviceId);
+        if (device == null) return false;
+        if (await ApprovedDevices.ContainsAsync(deviceId)) return true;
+        var job = await db.Context.NotificationOutbox.SingleOrDefaultAsync(q => q.DeviceId == deviceId &&
+            q.Purpose == "enroll" && q.State == "pending" && q.DispatchKey.StartsWith(RequestPrefix));
+        if (job == null) return false;
+        job.DispatchKey = ApprovalPrefix + job.DispatchKey[RequestPrefix.Length..];
+        job.DueAt = Now;
+        await db.Context.SaveChangesAsync();
+        return true;
+    });
+
     public Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof) => db.Transaction(async () =>
     {
-        if (!approval.Valid(deviceId, sessionId, proof))
+        if (!approval.Valid(deviceId, sessionId, proof) || channels.OwnerApprovalRequired && !await ApprovedDevices.ContainsAsync(deviceId))
             return false;
         var d = await db.Context.NotificationDevices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == deviceId && x.SessionId == sessionId && x.BrowserHash == browserHash &&
             x.VerifiedAt == null && x.RevokedAt == null && x.CreatedAt > Now.AddMinutes(-10));
         if (d == null)
             return false;
-        await db.Context.NotificationDevices.Where(x => x.Id != d.Id && x.RevokedAt == null && (x.SubscriberId == d.SubscriberId || x.BrowserHash == browserHash))
+        var enrollment = await db.Context.NotificationOutbox.SingleOrDefaultAsync(q => q.DeviceId == d.Id && q.Purpose == "enroll");
+        if (enrollment == null || EnrollmentAddress(d, enrollment.DispatchKey) is not Guid subscriber) return false;
+        enrollment.DispatchKey = (channels.OwnerApprovalRequired ? ApprovalPrefix : "enroll/") + d.Id;
+        await db.Context.SaveChangesAsync();
+        await db.Context.NotificationDevices.Where(x => x.Id != d.Id && x.RevokedAt == null && (x.SubscriberId == subscriber || x.BrowserHash == browserHash))
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.RevokedAt, Now));
         return await db.Context.NotificationDevices.Where(x => x.Id == d.Id && x.RevokedAt == null && x.VerifiedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.VerifiedAt, Now)) == 1;
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.VerifiedAt, Now).SetProperty(x => x.SubscriberId, subscriber)) == 1;
     });
     public async Task<bool> Revoke(NotificationRecipient r, Guid id) =>
         await Owned(r).Where(d => d.Id == id).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, d => d.RevokedAt ?? Now)) == 1;

@@ -179,6 +179,11 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
         check(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), scope + " notification layout avoids horizontal overflow at " + width + "px");
       }
       await target.setViewportSize({ width: 360, height: 844 }); await ready(target); await target.locator(".notification-popover .notification-item").first().waitFor();
+      // Viewport resize triggers the popover's asynchronous repositioning.
+      await target.waitForFunction(() => {
+        const rect = document.querySelector(".notification-popover")?.getBoundingClientRect();
+        return rect && rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1;
+      }, undefined, {timeout: 5000});
       const box = await target.locator(".notification-popover").boundingBox();
       check(box.x >= 0 && box.x + box.width <= 361, scope + " dropdown fits a small RTL mobile viewport");
       await target.addScriptTag({ path: "frontend/node_modules/axe-core/axe.min.js" });

@@ -10,7 +10,11 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
     private string Mode => config["NOTIFICATIONS_PROVIDER_MODE"] ?? "Disabled";
     private bool Acceptance => NotificationAcceptance.Enabled(env);
     public bool CanSendPhone(string address) => !Acceptance || NotificationAcceptance.PhoneAllowed(config, address);
-    public bool CanSendDevice(string address) => !Acceptance || NotificationAcceptance.DeviceAllowed(config, address);
+    public bool OwnerApprovalRequired => Acceptance || Simulated && config.GetValue<bool>("Notifications:RequireDeviceApproval");
+    public bool AcceptanceProfile => Acceptance;
+    public bool CanSendDevice(DeliveryEnvelope message) => !Acceptance ||
+        Live && Guid.TryParseExact(message.Address, "D", out var subscriber) &&
+        subscriber != Guid.Empty && message.ApprovedSubscriber == subscriber;
     public bool Live => (env.IsProduction() || Acceptance && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS")) && Mode.Equals("Live", StringComparison.OrdinalIgnoreCase) && config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
     public string? PublicKey => config["PUSHFA_API_PUBLIC_KEY"];
     public string? PrivateKey => config["PUSHFA_API_PRIVATE_KEY"];
@@ -35,5 +39,5 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0 && value <= 1000000 ? value : null;
     }
     public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone != null && !string.IsNullOrWhiteSpace(SmsTestOrderCode),
-        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null));
+        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null), OwnerApprovalRequired);
 }

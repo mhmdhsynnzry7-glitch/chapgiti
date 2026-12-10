@@ -13,7 +13,7 @@ internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string?
 internal sealed partial class NotificationDeliveryStore
 {
     private IQueryable<NotificationDispatch> Due(DateTime now, bool recoverInterrupted = false) =>
-        db.Context.NotificationOutbox.Where(q => q.DueAt <= now &&
+        db.Context.NotificationOutbox.Where(q => q.DueAt <= now && (!channels.AcceptanceProfile || (q.Channel == "push" ? channels.Push : channels.Sms)) &&
             ((recoverInterrupted && q.State == "sending") || q.State == "pending" || q.State == "retry" || q.State == "accepted" && q.Channel == "push" && q.Receipt != null && q.ExpiresAt > now));
 
     internal Task<bool> HasDueWork(CancellationToken token) => Due(Now, recoverInterrupted: true).AnyAsync(token);
@@ -23,7 +23,7 @@ internal sealed partial class NotificationDeliveryStore
     {
         var now = Now;
         await db.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='ChapGiti.NotificationDispatch',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; IF @r<0 THROW 51072,'Dispatch reservation busy',1;");
-        await db.Context.NotificationOutbox.Where(q => q.State == "sending" && q.DueAt <= now)
+        await db.Context.NotificationOutbox.Where(q => q.State == "sending" && q.DueAt <= now && (!channels.AcceptanceProfile || (q.Channel == "push" ? channels.Push : channels.Sms)))
             .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "unknown").SetProperty(q => q.ErrorCode, "INTERRUPTED_SEND").SetProperty(q => q.ClaimId, (Guid?)null));
         var job = await Due(now)
             .OrderBy(q => q.DueAt).ThenBy(q => q.Id).FirstOrDefaultAsync();
@@ -42,6 +42,16 @@ internal sealed partial class NotificationDeliveryStore
             return await End("CHANNEL_DISABLED");
         if (job.Channel == "sms" && !job.DispatchKey.StartsWith(channels.SmsDispatchPrefix, StringComparison.Ordinal))
             return await End("SMS_CONTRACT_SUPERSEDED");
+        Guid? approvedSubscriber = null;
+        if (job.Channel == "push" && channels.OwnerApprovalRequired)
+        {
+            if (job.DeviceId == null || !await ApprovedDevices.ContainsAsync(job.DeviceId) ||
+                job.Purpose == "enroll" && !job.DispatchKey.StartsWith(ApprovalPrefix, StringComparison.Ordinal))
+                return await End("OWNER_APPROVAL_REQUIRED");
+            approvedSubscriber = await db.Context.NotificationDevices.Where(d => d.Id == job.DeviceId && d.RevokedAt == null)
+                .Select(d => (Guid?)d.SubscriberId).SingleOrDefaultAsync();
+            if (approvedSubscriber == null) return await End("DEVICE_INACTIVE");
+        }
         if (job.State == "accepted")
         {
             job.ClaimId = Guid.NewGuid();
@@ -60,7 +70,14 @@ internal sealed partial class NotificationDeliveryStore
         if (device != null && (device.RevokedAt != null || (job.Purpose == "enroll" ? device.VerifiedAt != null : device.VerifiedAt == null)))
             return await End("DEVICE_INACTIVE");
         string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
-        string? address = device?.SubscriberId.ToString("D");
+        var pushAddress = device?.SubscriberId;
+        if (job.Purpose == "enroll" && device != null)
+        {
+            pushAddress = EnrollmentAddress(device, job.DispatchKey);
+            if (pushAddress == null) return await End("DEVICE_INACTIVE");
+            if (channels.OwnerApprovalRequired) approvedSubscriber = pushAddress;
+        }
+        string? address = pushAddress?.ToString("D");
         SupportTarget? support = null;
         OrderSmsTarget? orderSms = null;
         OrderSms? sms = null;
@@ -151,7 +168,7 @@ internal sealed partial class NotificationDeliveryStore
         job.StartedAt = now;
         job.DueAt = now.AddMinutes(2);
         await db.Context.SaveChangesAsync();
-        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms), support, orderSms);
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms, approvedSubscriber), support, orderSms);
     });
 
     private async Task<string?> SupportGate(SupportTarget target)
@@ -175,6 +192,18 @@ internal sealed partial class NotificationDeliveryStore
     {
         var reason = work.Support is { } support ? await SupportGate(support)
             : work.Order is { } order ? await OrderSmsGate(order) : null;
+        if (reason == null && channels.OwnerApprovalRequired && work.Message?.ApprovedSubscriber is Guid subscriber)
+        {
+            var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+            var valid = await (from job in db.Context.NotificationOutbox
+                join device in db.Context.NotificationDevices on job.DeviceId equals device.Id
+                join session in db.Context.AuthSessions on device.SessionId equals session.Id
+                where job.Id == work.Id && job.ClaimId == work.Claim && (job.Purpose == "enroll" || device.SubscriberId == subscriber) &&
+                    device.RevokedAt == null && session.RevokedAt == null && session.Expires > now &&
+                    ApprovedDevices.Contains(device.Id) && (job.Purpose == "enroll" ? device.VerifiedAt == null : device.VerifiedAt != null)
+                select device.Id).AnyAsync();
+            if (!valid) reason = "DEVICE_INACTIVE";
+        }
         if (reason == null) return true;
         await db.Transaction(async () =>
         {

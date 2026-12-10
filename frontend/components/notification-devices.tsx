@@ -6,14 +6,14 @@ import { api } from "@/lib/api-client";
 import { consentToPush, preparePushfa } from "@/lib/pushfa";
 
 type Device = { id: string; createdAt: string; active: boolean; current: boolean };
-type Preferences = { devices: Device[]; available: boolean; simulated: boolean; testAllowed?: boolean; publicKey: string | null };
+type Preferences = { devices: Device[]; ownerApprovalRequired?: boolean; pendingApprovals?: Pick<Device, "id" | "createdAt">[]; available: boolean; simulated: boolean; testAllowed?: boolean; publicKey: string | null };
 type DeviceProof = { id: string; value: string };
 
 export default function NotificationDevices({ admin = false }: { admin?: boolean }) {
   const root = (admin ? "admin" : "customer") + "/notifications/devices";
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Preferences>();
-  const [sdkReady, setSdkReady] = useState(false);
+  const [sdkState, setSdkState] = useState<"loading" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [proof, setProof] = useState<DeviceProof | null>(null);
@@ -31,7 +31,19 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
   useEffect(() => {
     if (!open) return;
     let active = true;
-    api<Preferences>(root).then(value => { if (active) setData(value); })
+    api<Preferences>(root).then(async value => {
+      if (!active) return;
+      setData(value);
+      if (value.available && !value.simulated && value.publicKey) {
+        setSdkState("loading");
+        try {
+          await preparePushfa(value.publicKey);
+          if (active) setSdkState("ready");
+        } catch (error) {
+          if (active) { setSdkState("error"); setMessage(error instanceof Error ? error.message : "آماده‌سازی مرورگر انجام نشد."); }
+        }
+      }
+    })
       .catch(() => { if (active) setMessage("وضعیت دستگاه‌ها دریافت نشد."); });
     return () => { active = false; };
   }, [open, root]);
@@ -50,14 +62,15 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
 
   async function enroll() {
     if (!data?.publicKey) return;
-    if (!sdkReady) {
+    if (sdkState === "error") {
       await preparePushfa(data.publicKey);
-      setSdkReady(true);
+      setSdkState("ready");
       return;
     }
     const subscriberId = await consentToPush();
     await post(root, { subscriberId });
     await reload();
+    if (data.ownerApprovalRequired) { setMessage("درخواست ثبت شد. مدیر کد درخواست این مرورگر را تأیید می‌کند. سپس اعلان تأیید را روی همین دستگاه باز کنید."); return; }
     setMessage("برای اتصال حساب، اعلان تأیید را روی همین دستگاه باز کنید.");
   }
 
@@ -93,8 +106,8 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
             <Image src="/brand/chap-giti-symbol.png" width={40} height={40} alt="چاپ گیتی" />
             <p>می‌خواهید از وضعیت سفارش‌ها و پیام‌های جدید چاپ گیتی مطلع شوید؟</p>
             <div className="form-actions">
-              <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void act(enroll)}>
-                {sdkReady ? "فعال‌سازی اعلان‌ها" : "آماده‌سازی این مرورگر"}
+              <button className="btn btn-primary" type="button" disabled={busy || sdkState === "loading"} onClick={() => void act(enroll)}>
+                {sdkState === "error" ? "تلاش مجدد برای اتصال" : "فعال‌سازی اعلان‌ها"}
               </button>
               <button className="btn btn-outline" type="button" disabled={busy} onClick={() => setOpen(false)}>فعلاً نه</button>
             </div>
@@ -107,10 +120,24 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
         {data?.devices.map(device => (
           <div className="quote-row" key={device.id}>
             <span>{device.current ? "این مرورگر" : "دستگاه دیگر"} · {device.active ? "فعال" : "در انتظار تأیید یا ورود مجدد"} · {new Date(device.createdAt).toLocaleDateString("fa-IR")}</span>
+            {data.ownerApprovalRequired && device.current && !device.active && <span>کد درخواست این مرورگر <bdi>{device.id.slice(0, 12)}</bdi></span>}
             <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => revoke(device.id))}>قطع اتصال</button>
             {admin && data.testAllowed && device.active && <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => test(device.id))}>آزمون پوش این دستگاه</button>}
           </div>
         ))}
+        {admin && data?.ownerApprovalRequired && <div className="form-grid">
+          <h3>تأیید دستگاه آزمایشی</h3>
+          <p>کد درخواست را با کدی که در مرورگر آزمایشی می‌بینید تطبیق دهید.</p>
+          <button type="button" className="text-link" disabled={busy} onClick={() => void act(reload)}>تازه‌سازی درخواست‌ها</button>
+          {data.pendingApprovals?.map(candidate => <div className="quote-row" key={candidate.id}>
+            <bdi>{candidate.id.slice(0, 12)}</bdi>
+            <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void act(async () => {
+              await post(root + "/" + candidate.id + "/approve", {});
+              await reload();
+              setMessage("درخواست تأیید شد. اعلان اتصال را روی دستگاه آزمایشی باز کنید.");
+            })}>تأیید این درخواست</button>
+          </div>)}
+        </div>}
         {data?.devices.length === 0 && <p>دستگاهی به این حساب متصل نیست.</p>}
         <p role="status">{message}</p>
       </div>}

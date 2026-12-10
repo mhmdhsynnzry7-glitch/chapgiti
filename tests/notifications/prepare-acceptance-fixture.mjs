@@ -30,6 +30,7 @@ async function prepare() {
   const created=sql("master",guard+"IF DB_ID(N'ChapGiti_NotificationAcceptance') IS NULL BEGIN EXEC(N'CREATE DATABASE [ChapGiti_NotificationAcceptance]'); SELECT 1; END ELSE SELECT 0;");
   if (created!=="0" && created!=="1") throw Error("Unexpected catalog creation result.");
   const env={...process.env,ASPNETCORE_ENVIRONMENT:"NotificationAcceptance",DOTNET_ENVIRONMENT:"NotificationAcceptance",
+    MELIPAYAMAK_CONSOLE_API_KEY:local.MELIPAYAMAK_CONSOLE_API_KEY ?? "", Notifications__InitializeOtpReference:"true",
     ASPNETCORE_URLS:"http://127.0.0.1:5410",Site__Url:"https://localhost:3410",
     ConnectionStrings__SqlServer:"Server="+server+";Database="+catalog+";Integrated Security=true;Encrypt=false;Connect Timeout=10",
     Storage__Root:path.join(root,".qa","notification-acceptance","storage"),

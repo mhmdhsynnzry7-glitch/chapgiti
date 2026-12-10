@@ -49,16 +49,24 @@ internal static class SmartNotificationScenarios
         check((await Send()).Outcome == DeliveryOutcome.Failed && handler.Requests == 0, "Development cannot make live calls even when enabled");
         env.EnvironmentName = NotificationAcceptance.EnvironmentName;
         config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "true";
-        config["NOTIFICATIONS_ACCEPTANCE_SUBSCRIBER_ID"] = Guid.NewGuid().ToString();
-        check((await Send()).Outcome == DeliveryOutcome.Failed && handler.Requests == 0, "acceptance rejects unlisted devices before HTTP");
-        config["NOTIFICATIONS_ACCEPTANCE_SUBSCRIBER_ID"] = device;
-        check(channels.CanSendDevice(device) && !channels.CanSendPhone(""), "acceptance allows only the configured subscriber");
+        check((await Send()).Outcome == DeliveryOutcome.Failed && handler.Requests == 0, "unapproved devices cannot reach HTTP");
+        check(!channels.CanSendDevice(envelope with { ApprovedSubscriber = Guid.NewGuid() }) &&
+            channels.CanSendDevice(envelope with { ApprovedSubscriber = Guid.Parse(device) }), "dispatch approval is bound to the exact subscriber");
         const string fixturePhone = "09000000001";
         config["NOTIFICATIONS_ACCEPTANCE_PHONE"] = fixturePhone;
         var otpOptions = new MelipayamakOtpOptions(config, env);
         check(channels.CanSendPhone(fixturePhone) && !channels.CanSendPhone("09000000002") && !otpOptions.CanSend(fixturePhone), "business SMS allowlist and OTP rotation gate");
-        config["NOTIFICATIONS_ACCEPTANCE_OTP_KEY_ROTATED"] = "true";
-        check(otpOptions.CanSend(fixturePhone) && !otpOptions.CanSend("09000000002"), "rotated acceptance OTP remains recipient bound");
+        var privateFolder = Directory.CreateTempSubdirectory("chapgiti-rotation-");
+        try
+        {
+            var pin = Path.Combine(privateFolder.FullName, "rotation");
+            check(!MelipayamakOtpOptions.IsReplacement("previous-fixture-secret", pin) &&
+                !MelipayamakOtpOptions.IsReplacement("previous-fixture-secret", pin) &&
+                MelipayamakOtpOptions.IsReplacement("replacement-fixture-secret", pin), "OTP rotation compares credentials without manual attestation");
+            File.WriteAllBytes(pin, []);
+            check(!MelipayamakOtpOptions.IsReplacement("replacement-fixture-secret", pin), "invalid private rotation record fails closed");
+        }
+        finally { privateFolder.Delete(true); }
         config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "false";
         check(!channels.Live && !otpOptions.CanSend(fixturePhone), "closing acceptance stops all external delivery in that profile");
         env.EnvironmentName = "Development";

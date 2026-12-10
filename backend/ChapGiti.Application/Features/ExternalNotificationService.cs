@@ -20,6 +20,8 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             devices = await management.Devices(actor.Owner, browser.BrowserHash(false)),
             available = config.PushAvailable && policy.PushEnabled,
             simulated = config.Simulated,
+            config.OwnerApprovalRequired,
+            pendingApprovals = admin && config.OwnerApprovalRequired ? await management.PendingApprovals() : null,
             testAllowed = admin && config.DeviceTestAllowed,
             publicKey = config.PushAvailable && policy.PushEnabled && !config.Simulated ? config.PublicKey : null
         });
@@ -36,6 +38,14 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
         {
             id
         });
+    }
+    public async Task<UseCaseResult> Approve(Guid id)
+    {
+        await Actor(true);
+        await sessions.Limit("notification-owner-approval", 12);
+        if (!await management.Approve(id))
+            throw new UseCaseException(ErrorKind.NotFound, "درخواست تأیید معتبر و فعالی برای این دستگاه پیدا نشد.");
+        return UseCaseResult.Json(new { ok = true });
     }
     public async Task<UseCaseResult> Confirm(bool admin, Guid id, string proof)
     {

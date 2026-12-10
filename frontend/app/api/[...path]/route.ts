@@ -28,6 +28,7 @@ export {proxy as GET,proxy as HEAD,proxy as POST,proxy as PUT,proxy as PATCH};
 export async function DELETE(request: Request) {
   const path = new URL(request.url).pathname;
   const managedRecord = /^\/api\/admin\/(?:print-catalog|services)\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(path);
-  if (!path.startsWith("/api/realtime/") && !managedRecord) return new Response(null, { status: 405 });
+  const notificationDevice = /^\/api\/(?:customer|admin)\/notifications\/devices\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(path);
+  if (!path.startsWith("/api/realtime/") && !managedRecord && !notificationDevice) return new Response(null, { status: 405 });
   return proxy(request);
 }

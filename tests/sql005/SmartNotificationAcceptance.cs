@@ -57,17 +57,33 @@ internal static class SmartNotificationAcceptance
         }
         async Task<long> Count(string predicate, params object?[] values) =>
             (await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Outbox q WHERE " + predicate, values))!.Num("n");
+        host.RequireOwnerApproval(true);
         async Task<Guid> Enroll(HttpClient client, string role)
         {
             var path = role + "/notifications/devices";
             var subscriber = Guid.NewGuid();
             var id = Guid.Parse((await checks.Request(client, "POST", path, new { subscriberId = subscriber }))["id"]!.ToString());
-            await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof = "invalid-fixture-proof" },400);
+            var pendingRow = await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Devices WHERE Id=@p0 AND SubscriberId<>@p1 AND VerifiedAt IS NULL", id, subscriber);
+            checks.Check(pendingRow!.Num("n") == 1, "unconfirmed enrollment does not store a directly addressable subscriber");
+            if (client == customer)
+                await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof = "invalid-fixture-proof" },400);
+            await Drain();
+            checks.Check(!channels.Push.Messages.Any(m => m.Address == subscriber.ToString()), "first device waits for owner approval without an external challenge");
+            await checks.Request(customer, "POST", "admin/notifications/devices/" + id + "/approve", new {}, expected:401);
+            var pending = await checks.Request(admin, "GET", "admin/notifications/devices");
+            checks.Check(pending["pendingApprovals"]!.AsArray().Any(d => d!["id"]!.ToString() == id.ToString()) &&
+                !pending.ToJsonString().Contains(subscriber.ToString()), "owner sees candidate request without its provider subscriber");
+            await checks.Request(admin, "POST", "admin/notifications/devices/" + id + "/approve", new {});
+            await checks.Request(admin, "POST", "admin/notifications/devices/" + id + "/approve", new {});
             await Drain();
             var message = channels.Push.Messages.Single(m => m.Address == subscriber.ToString());
             var proof = Uri.UnescapeDataString(message.Path.Split("&proof=")[1]);
+            var otherSession = client == customer ? second : customer;
+            await checks.Request(otherSession, "POST", "customer/notifications/devices/" + id + "/confirm", new { proof },400);
             await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof });
             await checks.Request(client, "POST", path + "/" + id + "/confirm", new { proof },400);
+            var confirmed = await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Devices WHERE Id=@p0 AND SubscriberId=@p1 AND VerifiedAt IS NOT NULL", id, subscriber);
+            checks.Check(confirmed!.Num("n") == 1, "same-browser proof activates the exact SDK subscriber in SQL");
             return id;
         }
         await using (var held = database.Store())
@@ -84,6 +100,21 @@ internal static class SmartNotificationAcceptance
         var firstDevice = await Enroll(customer, "customer");
         var secondDevice = await Enroll(second, "customer");
         var adminDevice = await Enroll(admin, "admin");
+        host.RequireOwnerApproval(false); // Ordinary sites use same-browser proof without the acceptance owner's gate.
+        using (var ordinary = host.Client())
+        {
+            await checks.Request(ordinary, "POST", "customer/login", login);
+            var subscriber = Guid.NewGuid();
+            var route = "customer/notifications/devices";
+            var id = Guid.Parse((await checks.Request(ordinary, "POST", route, new { subscriberId = subscriber }))["id"]!.ToString());
+            var masked = await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Devices WHERE Id=@p0 AND SubscriberId<>@p1 AND VerifiedAt IS NULL", id, subscriber);
+            checks.Check(masked!.Num("n") == 1, "ordinary enrollment keeps the pending subscriber private");
+            await Drain();
+            var challenge = channels.Push.Messages.Single(m => m.Address == subscriber.ToString());
+            var proof = Uri.UnescapeDataString(challenge.Path.Split("&proof=")[1]);
+            await checks.Request(ordinary, "POST", route + "/" + id + "/confirm", new { proof });
+            await checks.Request(ordinary, "DELETE", route + "/" + id);
+        }
         var devices = await checks.Request(customer,"GET","customer/notifications/devices");
         checks.Check(devices["devices"]!.AsArray().Count(d => d!["active"]!.GetValue<bool>()) == 2, "one customer has two verified independent devices");
         await checks.Request(admin, "DELETE", "admin/notifications/devices/" + firstDevice, expected:404);

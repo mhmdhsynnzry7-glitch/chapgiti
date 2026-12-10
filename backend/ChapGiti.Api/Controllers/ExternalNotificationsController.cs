@@ -26,6 +26,7 @@ public sealed class AdminDeliveryController(ExternalNotificationService delivery
     [HttpPost("devices")] public async Task<IResult> Enroll(DeviceEnrollment body) => Respond(await delivery.Enroll(true, body.SubscriberId));
     [HttpPost("devices/{id:guid}/confirm")] public async Task<IResult> Confirm(Guid id, DeviceConfirmation body) => Respond(await delivery.Confirm(true, id, body.Proof));
     [HttpDelete("devices/{id:guid}")] public async Task<IResult> Revoke(Guid id) => Respond(await delivery.Revoke(true, id));
+    [HttpPost("devices/{id:guid}/approve")] public async Task<IResult> Approve(Guid id) => Respond(await delivery.Approve(id));
     [HttpGet("settings")] public async Task<IResult> Settings() => Respond(await delivery.Settings());
     [HttpPut("settings")] public async Task<IResult> Save(DeliveryPolicy policy) => Respond(await delivery.Save(policy));
     [HttpPost("test")] public async Task<IResult> Test(AdminChannelTest body) => Respond(await delivery.Test(body.Channel, body.DeviceId));

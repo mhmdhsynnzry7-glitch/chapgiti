@@ -29,6 +29,15 @@ if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.Enabled(builder.Env
     if (args.Length != 0 && args is not ["--check"] && args is not ["--acceptance-init"])
         throw new InvalidOperationException("NotificationAcceptance does not run maintenance commands.");
     await ChapGiti.Infrastructure.Messaging.NotificationAcceptance.VerifyTarget(builder.Configuration);
+    if (args is ["--check"] && builder.Configuration.GetValue<bool>("Notifications:InitializeOtpReference"))
+        ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions.RememberPreviousKey(builder.Configuration["MELIPAYAMAK_CONSOLE_API_KEY"]);
+    var otp = new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration, builder.Environment);
+    if (otp.Enabled && !otp.Available)
+    {
+        Console.Error.WriteLine("MELIPAYAMAK_CONSOLE_API_KEY requires a newly issued valid Console OTP credential.");
+        Environment.ExitCode = 1;
+        return;
+    }
 }
 if (args.Contains("--main-development"))
 {
