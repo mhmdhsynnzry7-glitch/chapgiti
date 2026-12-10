@@ -1,5 +1,8 @@
 using ChapGiti.Application.Common;
 using ChapGiti.Application.Notifications;
+using ChapGiti.Application.Features;
+using ChapGiti.Domain.Notifications;
+using ChapGiti.Infrastructure.Persistence;
 using ChapGiti.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,6 +13,8 @@ internal static class LocalNotificationRuntimeAcceptance
 {
     internal static async Task Run(IsolatedDatabase database, OrderWorkflowFixtures fixtures, AcceptanceChecks checks, string historicalOrder)
     {
+        // Previous profiles exercise enrollment limits in this same disposable fixture.
+        await database.Write("UPDATE dbo.Rate_Limits SET expires=0 WHERE [key] LIKE 'notification-enroll:%' OR [key] LIKE 'notification-confirm:%' OR [key] LIKE 'notification-owner-approval:%'");
         const string test = "admin/notifications/test";
         const string devices = "admin/notifications/devices";
         var order = await fixtures.LegacyOrder("review", null, modern: true);
@@ -43,8 +48,8 @@ internal static class LocalNotificationRuntimeAcceptance
         checks.Check(duplicate["testId"]!.GetValue<long>() == job, "manual SMS retry with the same selection shares one outbox job");
         await checks.Request(admin, "POST", test, new { channel = "sms", orderId = historicalOrder, requestId = key }, expected:409);
         await database.Write("""
-            INSERT dbo.Notification_Outbox (DeviceId,SessionId,Channel,State,Purpose,DispatchKey,CreatedAt,DueAt,ExpiresAt)
-            SELECT DeviceId,SessionId,Channel,'pending',Purpose,DispatchKey + '/stale',DATEADD(second,-900,CreatedAt),DueAt,ExpiresAt
+            INSERT dbo.Notification_Outbox (DeviceId,SessionId,Channel,State,Purpose,DispatchKey,CreatedAt,DueAt,ExpiresAt,Attempts)
+            SELECT DeviceId,SessionId,Channel,'pending',Purpose,DispatchKey + '/stale',DATEADD(second,-900,CreatedAt),DueAt,ExpiresAt,0
             FROM dbo.Notification_Outbox WHERE Id=@p0
             """, job);
         checks.Check(await worker.ProcessOne(default) && !await worker.ProcessOne(default), "only the fresh local job reaches the worker and previously authorized local jobs are not replayed");
@@ -55,6 +60,34 @@ internal static class LocalNotificationRuntimeAcceptance
         checks.Check(outcome["providerReceipt"] != null && outcome["accepted"]!.GetValue<bool>() && !outcome["delivered"]!.GetValue<bool>() &&
             outcome["startedAt"]?.ToString().EndsWith("Z", StringComparison.Ordinal) == true, "local test reports provider receipt and UTC attempt time independently of handset delivery");
 
+        // The allowlist in this fixture belongs to the second customer. Use the real
+        // publisher, SQL unit of work and worker, with recording transports only.
+        var allowedOrder = await fixtures.LegacyOrder("ready", null, modern: true, owner: fixtures.Other);
+        var readyCode = (await database.Read("SELECT code FROM dbo.Orders WHERE id=@p0", allowedOrder))!.Str("code");
+        async Task PublishReady(string orderId, string owner, string eventId)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<SqlStore>();
+            await database.Guard(store);
+            await store.Transaction(async () => {
+                await scope.ServiceProvider.GetRequiredService<NotificationPublisher>()
+                    .Publish(new(NotificationEvent.OrderReady, eventId, orderId, owner));
+                return true;
+            });
+        }
+        var readyId = Guid.NewGuid().ToString();
+        await PublishReady(allowedOrder, fixtures.Other, readyId);
+        await PublishReady(allowedOrder, fixtures.Other, readyId);
+        await PublishReady(order, fixtures.Owner, Guid.NewGuid().ToString());
+        var skipped = await database.Read("""
+            SELECT COUNT(*) n FROM dbo.Notification_Outbox q JOIN dbo.Notifications n ON n.id=q.NotificationId
+            WHERE n.entity_id=@p0 AND n.event_type='order.ready' AND q.ErrorCode='NO_REGISTERED_DEVICE' AND q.Attempts=0
+            """, allowedOrder);
+        checks.Check(skipped!.Num("n")==1, "missing customer device is diagnosed independently of ready SMS");
+        checks.Check(await worker.ProcessOne(default) && !await worker.ProcessOne(default) && transports.Sms.Messages.Count == 2 &&
+            transports.Sms.Messages.Last().Sms == new OrderSms(OrderSmsTemplate.ORDER_READY, readyCode) &&
+            transports.Sms.Messages.Last().Address == OrderWorkflowFixtures.OtherPhone,
+            "a newly committed, duplicated ready event sends exactly one real-path ready template to the allowlisted phone without a device");
         var subscriber = Guid.NewGuid();
         await checks.Request(customer, "POST", "customer/notifications/devices", new { subscriberId = subscriber }, expected:403);
         var candidate = (await checks.Request(admin, "POST", devices, new { subscriberId = subscriber }))["id"]!.ToString();
@@ -66,6 +99,27 @@ internal static class LocalNotificationRuntimeAcceptance
         await checks.Request(admin, "POST", test, new { channel = "push", deviceId = candidate });
         checks.Check(await worker.ProcessOne(default) && transports.Push.Messages.Count == 2 &&
             transports.Push.Messages.All(message => message.Address == subscriber.ToString()),
-            "local admin's approved and browser-proven device is the exclusive push destination");
+            "local administrator self-test is restricted to their approved device");
+        using var allowedCustomer = host.Client();
+        await checks.Request(allowedCustomer, "POST", "customer/login", new { phone = OrderWorkflowFixtures.OtherPhone, password = OrderWorkflowFixtures.Password });
+        const string customerDevices = "customer/notifications/devices";
+        var approvedCustomerSubscriber = Guid.NewGuid();
+        var ownDevice = (await checks.Request(allowedCustomer, "POST", customerDevices, new { subscriberId = approvedCustomerSubscriber }))["id"]!.ToString();
+        checks.Check(!await worker.ProcessOne(default), "local customer subscription waits for explicit device approval");
+        await checks.Request(admin, "POST", devices + "/" + ownDevice + "/approve", new {});
+        checks.Check(await worker.ProcessOne(default), "local customer receives the approved device challenge");
+        var customerProof = Uri.UnescapeDataString(transports.Push.Messages.Last().Path.Split("&proof=")[1]);
+        await checks.Request(customer, "POST", customerDevices + "/" + ownDevice + "/confirm", new { proof = customerProof }, expected:400);
+        await checks.Request(allowedCustomer, "POST", customerDevices + "/" + ownDevice + "/confirm", new { proof = customerProof });
+        await PublishReady(allowedOrder, fixtures.Other, Guid.NewGuid().ToString());
+        checks.Check(await worker.ProcessOne(default) && await worker.ProcessOne(default) &&
+            transports.Push.Messages.Last().Address == approvedCustomerSubscriber.ToString() &&
+            transports.Push.Messages.Last().Path == "/account/orders/" + allowedOrder,
+            "business push targets the authorized customer device and links to the order");
+        await checks.Request(allowedCustomer, "POST", "customer/logout");
+        await checks.Request(allowedCustomer, "POST", "customer/login", new { phone = OrderWorkflowFixtures.OtherPhone, password = OrderWorkflowFixtures.Password });
+        var afterLogout = await checks.Request(allowedCustomer, "GET", customerDevices);
+        checks.Check(!afterLogout["devices"]!.AsArray().Any(d => d!["active"]!.GetValue<bool>()), "logout prevents reuse of an old session's device");
+
     }
 }

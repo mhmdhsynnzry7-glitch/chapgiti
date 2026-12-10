@@ -18,13 +18,19 @@ internal sealed partial class NotificationDeliveryStore
         if (channels.LocalLive)
         {
             var startedAt = channels.LocalRuntimeStartedAt;
-            return jobs.Where(q => q.CreatedAt >= startedAt &&
+            return jobs.Where(q => q.NotificationId != null &&
+                (q.DispatchKey.StartsWith(LocalBusinessSms) || q.DispatchKey.StartsWith(LocalBusinessPush)) ||
+                q.CreatedAt >= startedAt &&
                 (q.Purpose == "test" && (q.DispatchKey.StartsWith(LocalSmsPrefix) || q.DispatchKey.StartsWith(LocalPushPrefix)) ||
                     q.Purpose == "enroll" && q.DispatchKey.StartsWith(LocalPushPrefix)));
         }
         if (channels.LocalRuntime && !channels.Simulated)
             return jobs.Where(_ => false);
-        return jobs.Where(q => !q.DispatchKey.StartsWith(LocalSmsPrefix) && !q.DispatchKey.StartsWith(LocalPushPrefix));
+        var nonLocal = jobs.Where(q => !q.DispatchKey.StartsWith(LocalSmsPrefix) && !q.DispatchKey.StartsWith(LocalPushPrefix));
+        if (channels.Live)
+            return nonLocal.Where(q => q.Channel == "sms" && q.DispatchKey.StartsWith(channels.SmsDispatchPrefix) ||
+                q.Channel == "push" && q.DispatchKey.StartsWith("live-push/"));
+        return nonLocal.Where(q => !q.DispatchKey.StartsWith("live-push/") && !q.DispatchKey.StartsWith("console-shared-v1/live/"));
     }
 
     private IQueryable<NotificationDispatch> Due(DateTime now, bool recoverInterrupted = false) =>
@@ -82,6 +88,8 @@ internal sealed partial class NotificationDeliveryStore
         var session = sessionId == null ? null : await db.Context.AuthSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
         if (sessionId != null && (session == null || session.RevokedAt != null || session.Expires <= clock.GetUtcNow().ToUnixTimeMilliseconds()))
             return await End("SESSION_ENDED");
+        if (device != null && channels.LocalLive && session?.CustomerId != null && !await LocalCustomerAllowed(session.CustomerId))
+            return await End("RECIPIENT_NOT_ALLOWED");
         if (device != null && (device.RevokedAt != null || (job.Purpose == "enroll" ? device.VerifiedAt != null : device.VerifiedAt == null)))
             return await End("DEVICE_INACTIVE");
         string title = "اعلان چاپ گیتی", body = "اعلان آزمایشی چاپ گیتی", path = "/admin/notification-settings";
@@ -100,6 +108,8 @@ internal sealed partial class NotificationDeliveryStore
         {
             var owner = new NotificationRecipient(notice.RecipientKind, notice.CustomerId ?? notice.AdminEmail!);
             var template = job.Channel == "sms" && notice.EntityKind == "order" ? OrderSmsTemplates.For(notice.EventType, owner.Kind) : null;
+            if (channels.LocalLive && owner.Kind == "customer" && !await LocalCustomerAllowed(owner.Id))
+                return await End("RECIPIENT_NOT_ALLOWED");
             if (!policy.Allows(notice.EntityKind) || (job.Channel == "sms" && (template == null || policy.SmsPurpose(notice.EventType) != job.Purpose)))
                 return await End("POLICY_CHANGED");
             if (session != null && (owner.Kind == "admin" ? session.LegacyAdminEmail != owner.Id : session.CustomerId != owner.Id))
@@ -175,6 +185,8 @@ internal sealed partial class NotificationDeliveryStore
             return await End("INVALID_TARGET");
         if (string.IsNullOrEmpty(address))
             return await End("NO_VERIFIED_DESTINATION");
+        if (job.Channel == "sms" && !channels.CanSendPhone(address))
+            return await End("RECIPIENT_NOT_ALLOWED");
         var cap = job.Channel == "push" ? policy.DailyPushLimit : policy.DailySmsLimit;
         if (await db.Context.NotificationOutbox.CountAsync(q => q.Channel == job.Channel && q.StartedAt >= now.Date) >= cap)
             return await End("DAILY_LIMIT");

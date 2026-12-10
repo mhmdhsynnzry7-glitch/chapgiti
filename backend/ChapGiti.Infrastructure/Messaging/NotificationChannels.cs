@@ -47,5 +47,5 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
     }
     public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone is string phone && CanSendPhone(phone),
         TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null),
-        OwnerApprovalRequired, AcceptanceProfile || LocalRuntime, LocalLive);
+        OwnerApprovalRequired, AcceptanceProfile || LocalRuntime);
 }

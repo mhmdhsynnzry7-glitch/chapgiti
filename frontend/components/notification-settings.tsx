@@ -35,7 +35,16 @@ const deliveryErrors: Record<string, string> = {
   SMS_NOT_CONFIGURED: "پیکربندی داخلی ملی‌پیامک ناقص است",
   SMS_TEST_ORDER_UNAVAILABLE: "سفارش آزمایشی در این دیتابیس پیدا نشد",
   NO_VERIFIED_DESTINATION: "گیرندهٔ تأییدشده در دسترس نبود",
-  CHANNEL_DISABLED: "کانال پیش از ارسال غیرفعال شد",
+  CHANNEL_DISABLED: "کانال غیرفعال است",
+  EVENT_DISABLED: "اعلان خارجی این بخش در سیاست مدیر غیرفعال است",
+  EVENT_NOT_ELIGIBLE: "این رویداد مشمول پیامک نیست",
+  NO_REGISTERED_DEVICE: "دستگاه فعال و تأییدشده‌ای ثبت نشده است",
+  RECIPIENT_NOT_ALLOWED: "گیرنده برای ارسال آزمایشی مجاز نیست",
+  CONVERSATION_READ: "پیام در گفتگو خوانده شده است",
+  RECIPIENT_ACTIVE: "گیرنده در سایت فعال است",
+  COALESCED: "پیام‌های متوالی تجمیع شدند",
+  DEVICE_INACTIVE: "دستگاه دیگر فعال نیست",
+  SESSION_ENDED: "نشست دستگاه پایان یافته است",
   INTERRUPTED_SEND: "پردازش ارسال در برنامه قطع شد",
   SMS_TARGET_INVALID: "شماره یا کد پیگیری نامعتبر",
   SMS_RESPONSE_UNKNOWN: "پاسخ قطعی از ملی‌پیامک دریافت نشد",
@@ -70,7 +79,7 @@ type DeliveryRow = {
 type TestOrder = { id: string; code: string };
 type Settings = {
   policy: Policy; simulated: boolean; pushAvailable: boolean; smsAvailable: boolean;
-  hasVerifiedAdminPhone: boolean; verifiedAdminPhone?: string | null; lastSmsTestAt?: string | null; smsTestAvailable: boolean; smsTemplates: Record<string, boolean> | null;
+  hasVerifiedAdminPhone: boolean; lastSmsTestAt?: string | null; smsTestAvailable: boolean; smsTemplates: Record<string, boolean> | null;
   report: DeliveryRow[]; reportToday: DeliveryRow[];
 };
 
@@ -142,7 +151,7 @@ export default function NotificationSettings() {
           <dl className="notification-service-status">
             <div><dt>ملی‌پیامک</dt><dd>{result.smsAvailable ? "پیکربندی آماده" : "غیرفعال یا پیکربندی ناقص"}</dd></div>
             <div><dt>پوشفا</dt><dd>{result.pushAvailable ? "پیکربندی آماده" : "غیرفعال یا پیکربندی ناقص"}</dd></div>
-            <div><dt>شمارهٔ تأییدشدهٔ مدیر</dt><dd><bdi>{result.verifiedAdminPhone || "تنظیم نشده"}</bdi></dd></div>
+            <div><dt>شمارهٔ تأییدشدهٔ مدیر</dt><dd>{result.hasVerifiedAdminPhone ? "تنظیم شده" : "تنظیم نشده"}</dd></div>
           </dl>
         </section>
 
@@ -155,7 +164,7 @@ export default function NotificationSettings() {
               ))}
             </div>
             <label className="field">شمارهٔ تأییدشدهٔ مدیر مسئول
-              <input type="tel" dir="ltr" value={policy.adminPhone ?? ""} onChange={event => setPolicy({ ...policy, adminPhone: event.target.value || null })} />
+              <input type="password" inputMode="tel" autoComplete="off" dir="ltr" value={policy.adminPhone ?? ""} onChange={event => setPolicy({ ...policy, adminPhone: event.target.value || null })} />
             </label>
           </section>
         </form>
@@ -200,7 +209,6 @@ export default function NotificationSettings() {
         <section className="panel" aria-labelledby="notification-sms-test-heading">
           <div className="panel-title"><h2 id="notification-sms-test-heading">ارسال آزمایشی ملی‌پیامک</h2></div>
           <p>مقصد آزمون شمارهٔ تأییدشدهٔ مدیر است.</p>
-          {result.verifiedAdminPhone && <p><bdi>{result.verifiedAdminPhone}</bdi></p>}
           {!smsTestAvailable && <p className="notice">مجوز آزمون، پیکربندی ملی‌پیامک و شمارهٔ تأییدشده را بررسی کنید.</p>}
           {smsTestAvailable && (!result.policy.smsEnabled || !result.policy.adminPhone) && <p className="notice">سیاست پیامک و شمارهٔ آزمایشی تأییدشده را ذخیره کنید.</p>}
           {smsTestAvailable && <>
@@ -238,11 +246,11 @@ export default function NotificationSettings() {
         <p>برآورد اعتبار از تعداد ارسال‌های پذیرفته‌شده و نرخ تنظیم‌شدهٔ هر ارسال به دست می‌آید. مبلغ قطعی در پنل سرویس ثبت می‌شود.</p>
         {result.report.length === 0 ? <p>ارسالی ثبت نشده است.</p> : (
           <div className="table-wrap"><table>
-            <thead><tr>{["کانال", "وضعیت", "تعداد", "پذیرش سرویس", "تحویل تأییدشده", "خوانده", "اعتبار تقریبی", "کد خطا"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+            <thead><tr>{["کانال", "وضعیت", "تعداد", "تلاش ارسال", "پذیرش سرویس", "تحویل تأییدشده", "خوانده", "اعتبار تقریبی", "کد خطا"].map(label => <th key={label}>{label}</th>)}</tr></thead>
             <tbody>{result.report.map(row => (
               <tr key={row.channel + row.state + row.errorCode}>
                 <td>{row.channel === "push" ? "پوش" : "پیامک"}</td><td>{states[row.state]}</td>
-                {[row.count, row.accepted, row.delivered, row.read].map((n, i) => <td key={i}>{n.toLocaleString("fa-IR")}</td>)}
+                {[row.count, row.attempted, row.accepted, row.delivered, row.read].map((n, i) => <td key={i}>{n.toLocaleString("fa-IR")}</td>)}
                 <td>{row.estimatedCredits?.toLocaleString("fa-IR") ?? "نامشخص"}</td><td>{row.errorCode ? deliveryErrors[row.errorCode] ?? row.errorCode : "—"}</td>
               </tr>
             ))}</tbody>

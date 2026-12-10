@@ -214,17 +214,17 @@ internal static class SmartNotificationAcceptance
 
         var decline = Guid.NewGuid().ToString();
         await Publish(NotificationEvent.QuoteDeclined, decline, toAdmin: true);
-        checks.Check(await Count(filter+" AND q.Channel='sms'", "quote.declined:"+decline) == 0 &&
+        checks.Check(await Count(filter+" AND q.Channel='sms' AND q.State='cancelled' AND q.ErrorCode='EVENT_NOT_ELIGIBLE' AND q.Attempts=0", "quote.declined:"+decline) == 1 &&
             await Count(filter+" AND q.Channel='push'", "quote.declined:"+decline) == 1, "customer decline keeps the administrator push and never uses an SMS template");
         var correctionRejected = Guid.NewGuid().ToString();
         await Publish(NotificationEvent.CorrectionRejected, correctionRejected);
-        checks.Check(await Count(filter+" AND q.Channel='sms'", "order.correction_rejected:"+correctionRejected) == 0,
+        checks.Check(await Count(filter+" AND q.Channel='sms' AND q.State='cancelled' AND q.ErrorCode='EVENT_NOT_ELIGIBLE' AND q.Attempts=0", "order.correction_rejected:"+correctionRejected) == 1,
             "a rejected correction without a newly submitted request does not ask the customer to upload to a closed cycle");
         var minorEdit = Guid.NewGuid().ToString();
         var materialEdit = Guid.NewGuid().ToString();
         await Publish(NotificationEvent.RequestEdited, minorEdit, toAdmin: true);
         await Publish(NotificationEvent.RequestEdited, materialEdit, toAdmin: true, requiresNewQuote: true);
-        checks.Check(await Count(filter+" AND q.Channel='sms'", "order.request_edited:"+minorEdit) == 0 &&
+        checks.Check(await Count(filter+" AND q.Channel='sms' AND q.State='cancelled' AND q.ErrorCode='EVENT_NOT_ELIGIBLE' AND q.Attempts=0", "order.request_edited:"+minorEdit) == 1 &&
             await Count(filter+" AND q.Channel='sms'", "order.request_edited:"+materialEdit) == 1, "edit SMS is queued only when a live quote must be replaced");
 
         channels.Push.Next = DeliveryOutcome.Failed;
@@ -319,7 +319,7 @@ internal static class SmartNotificationAcceptance
         checks.Check(remaining["devices"]!.AsArray().Count(d=>d!["active"]!.GetValue<bool>())==1, "other verified customer device survives the shared-browser logout");
         await checks.Request(second,"DELETE","customer/notifications/devices/"+secondDevice);
         var absence=Guid.NewGuid().ToString();await Publish(NotificationEvent.QuoteIssued,absence);await Drain();
-        checks.Check(await Count(filter+" AND q.Channel='push'","quote.issued:"+absence)==0 && await Count(filter+" AND q.Channel='sms' AND q.State='accepted'","quote.issued:"+absence)==1, "no active device routes actionable notification directly to SMS");
+        checks.Check(await Count(filter+" AND q.Channel='push' AND q.State='cancelled' AND q.ErrorCode='NO_REGISTERED_DEVICE' AND q.Attempts=0","quote.issued:"+absence)==1 && await Count(filter+" AND q.Channel='sms' AND q.State='accepted'","quote.issued:"+absence)==1, "no active device routes actionable notification directly to SMS");
         var report=await checks.Request(admin,"GET","admin/notifications/settings");
         checks.Check(report["report"]!.AsArray().Count>0, "administrator receives persisted grouped delivery statistics");
         checks.Check(report["reportToday"]!.AsArray().Any(row => row!["channel"]!.ToString() == "sms" && row["attempted"]!.GetValue<int>() > 0) &&

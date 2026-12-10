@@ -133,7 +133,8 @@ export async function presenceBrowser({ chromium, api, base, check }) {
     await c.goto(base + "/account"); await status("customer", "Elsewhere");
     const elsewhere = await send(a);
     const summary = await request(c, "GET", "customer/notifications/unread-count");
-    check((await probe(elsewhere, true)).jobs.jobs === 0 && await inboxCount() === before + 1 &&
+    const suppressed = (await probe(elsewhere, true)).jobs;
+    check(suppressed.active === 1 && suppressed.sent === 0 && suppressed.pending === 0 && suppressed.sms === 0 && await inboxCount() === before + 1 &&
         summary.unreadSupportCount > 0, "active elsewhere receives only an inbox entry and unread support count");
     const browserCdp = await primary.browser.newBrowserCDPSession();
     const windowOpened = primary.context.waitForEvent("page");

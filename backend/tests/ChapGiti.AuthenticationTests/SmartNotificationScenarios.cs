@@ -76,7 +76,7 @@ internal static class SmartNotificationScenarios
         check(channels.LocalLive && !channels.Push && channels.Status.AcceptanceProfile, "verified local Development has the manual quota but Push requires secure origin and matching worker");
         config["Site:Url"] = "https://localhost:3000";
         config["Notifications:LocalPushWorkerReady"] = "true";
-        check(channels.Push && channels.OwnerApprovalRequired && channels.Status.OwnerDeviceOnly && !channels.CanSendDevice(new DeliveryEnvelope(
+        check(channels.Push && channels.OwnerApprovalRequired && !channels.CanSendDevice(new DeliveryEnvelope(
             Guid.NewGuid().ToString(), "fixture", "fixture", "/admin/notification-settings", "fixture")),
             "local Push requires HTTPS and owner proof with an exact approved subscriber");
         config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "false";

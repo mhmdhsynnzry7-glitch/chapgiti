@@ -93,6 +93,7 @@ internal static class NotificationManualApiScenarios
         public Task<DateTime?> LastSmsTest() => Task.FromResult<DateTime?>(null);
         public Task<object> Report(bool today = false) => Task.FromResult<object>(Array.Empty<object>());
         public Task<object> Devices(NotificationRecipient recipient, string? browserHash) => Task.FromResult<object>(Array.Empty<object>());
+        public Task<bool> CanEnroll(NotificationRecipient recipient) => Task.FromResult(true);
         public Task<Guid> Enroll(string sessionId, string browserHash, Guid subscriber) => throw new NotSupportedException();
         public Task<object> PendingApprovals() => throw new NotSupportedException();
         public Task<bool> Approve(Guid deviceId) => throw new NotSupportedException();

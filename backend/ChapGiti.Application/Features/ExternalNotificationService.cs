@@ -15,23 +15,24 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
         var actor = await Actor(admin);
         var config = management.Configuration;
         var policy = await management.Policy();
+        var available = config.PushAvailable && policy.PushEnabled && await management.CanEnroll(actor.Owner);
         return UseCaseResult.Json(new
         {
             devices = await management.Devices(actor.Owner, browser.BrowserHash(false)),
-            available = config.PushAvailable && policy.PushEnabled && (admin || !config.OwnerDeviceOnly),
+            available,
             simulated = config.Simulated,
             config.OwnerApprovalRequired,
             pendingApprovals = admin && config.OwnerApprovalRequired ? await management.PendingApprovals() : null,
             testAllowed = admin && config.DeviceTestAllowed,
-            publicKey = config.PushAvailable && policy.PushEnabled && !config.Simulated && (admin || !config.OwnerDeviceOnly) ? config.PublicKey : null
+            publicKey = available && !config.Simulated ? config.PublicKey : null
         });
     }
 
     public async Task<UseCaseResult> Enroll(bool admin, Guid subscriber)
     {
         var actor = await Actor(admin);
-        if (!admin && management.Configuration.OwnerDeviceOnly)
-            throw new UseCaseException(ErrorKind.Forbidden, "ثبت دستگاه در اجرای محلی فقط از پنل مدیر مجاز است.");
+        if (!await management.CanEnroll(actor.Owner))
+            throw new UseCaseException(ErrorKind.Forbidden, "این حساب برای ثبت دستگاه آزمایشی مجاز نیست.");
         if (subscriber == Guid.Empty)
             throw new UseCaseException(ErrorKind.Invalid, "شناسه اشتراک معتبر نیست.");
         await sessions.Limit("notification-enroll", 5);
@@ -84,7 +85,6 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             c.SmsTestAvailable,
             c.SmsTemplates,
             hasVerifiedAdminPhone = c.VerifiedAdminPhone != null,
-            verifiedAdminPhone = c.VerifiedAdminPhone,
             lastSmsTestAt = await management.LastSmsTest(),
             report = await management.Report(),
             reportToday = await management.Report(today: true)

@@ -33,14 +33,29 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     private const string ApprovalPrefix = "owner-enroll/";
     private const string LocalPushPrefix = "local-push/";
     private const string LocalSmsPrefix = "console-shared-v1/local-sms/";
-    private string OwnerRequestPrefix => channels.LocalLive ? LocalPushPrefix + RequestPrefix : RequestPrefix;
-    private string OwnerApprovalPrefix => channels.LocalLive ? LocalPushPrefix + ApprovalPrefix : ApprovalPrefix;
+    private const string LocalBusinessPush = LocalPushPrefix + "business-v1/";
+    private const string LocalBusinessSms = LocalSmsPrefix + "business-v1/";
+
+    private async Task<bool> LocalCustomerAllowed(string? customerId)
+    {
+        if (customerId == null) return false;
+        var phone = await db.Context.CustomerRegistrations.Where(c => c.Id == customerId && c.PhoneVerified)
+            .Select(c => c.Phone).SingleOrDefaultAsync();
+        return phone != null && channels.CanSendPhone(phone);
+    }
+
+    public async Task<bool> CanEnroll(NotificationRecipient recipient) =>
+        !channels.LocalLive || recipient.Kind == "admin" || await LocalCustomerAllowed(recipient.Id);
+
+    private string PushPrefix => channels.LocalLive ? LocalPushPrefix : channels.Simulated ? "mock-push/" : "live-push/";
+    private string OwnerRequestPrefix => PushPrefix + RequestPrefix;
+    private string OwnerApprovalPrefix => PushPrefix + ApprovalPrefix;
 
     private Guid? EnrollmentAddress(NotificationDevice device, string key)
     {
         if (key == "enroll/" + device.Id && !channels.OwnerApprovalRequired)
             return device.SubscriberId; // Existing unexpired enrollment created by an earlier release.
-        var prefix = channels.OwnerApprovalRequired ? OwnerApprovalPrefix : ProofPrefix;
+        var prefix = channels.OwnerApprovalRequired ? OwnerApprovalPrefix : PushPrefix + ProofPrefix;
         if (!key.StartsWith(prefix, StringComparison.Ordinal)) return null;
         var address = approval.ReadSubscriber(device.Id, key[prefix.Length..]);
         return address is Guid id && PendingIdentity(device.SessionId, device.BrowserHash, id) == device.SubscriberId ? id : null;
@@ -83,8 +98,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         var policy = await Policy();
         if (!channels.Push || !policy.PushEnabled)
             throw Unavailable();
-        if (channels.LocalLive && !await db.Context.AuthSessions.AnyAsync(s => s.Id == sessionId && s.LegacyAdminEmail != null))
-            throw Unavailable();
+
         var pendingId = PendingIdentity(sessionId, browserHash, subscriber);
         var current = await db.Context.NotificationDevices.FirstOrDefaultAsync(d => d.SessionId == sessionId && d.BrowserHash == browserHash && (d.VerifiedAt != null ? d.SubscriberId == subscriber : (d.SubscriberId == pendingId || !channels.OwnerApprovalRequired && d.SubscriberId == subscriber)) && d.RevokedAt == null &&
             (d.VerifiedAt != null ? !channels.OwnerApprovalRequired || ApprovedDevices.Contains(d.Id) : d.CreatedAt > Now.AddMinutes(-10) && (!channels.LocalLive || d.CreatedAt >= channels.LocalRuntimeStartedAt)));
@@ -93,7 +107,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         var d = new NotificationDevice { Id = Guid.NewGuid(), SubscriberId = pendingId, SessionId = sessionId, BrowserHash = browserHash, CreatedAt = Now };
         await db.Insert(d);
         var expires = d.CreatedAt.AddMinutes(10);
-        var key = (channels.OwnerApprovalRequired ? OwnerRequestPrefix : ProofPrefix) + approval.ProtectSubscriber(d.Id, subscriber);
+        var key = (channels.OwnerApprovalRequired ? OwnerRequestPrefix : PushPrefix + ProofPrefix) + approval.ProtectSubscriber(d.Id, subscriber);
         await Queue(null, d.Id, sessionId, "push", "enroll", key, channels.OwnerApprovalRequired ? expires : Now, expires, null);
         return d.Id;
     });
@@ -147,7 +161,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     public async Task<bool> Revoke(NotificationRecipient r, Guid id) =>
         await Owned(r).Where(d => d.Id == id).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, d => d.RevokedAt ?? Now)) == 1;
 
-    private async Task<long> Queue(string? notification, Guid? device, string? session, string channel, string purpose, string key, DateTime due, DateTime expires, long? version)
+    private async Task<long> Queue(string? notification, Guid? device, string? session, string channel, string purpose, string key, DateTime due, DateTime expires, long? version, string? skipReason = null)
     {
         var job = new NotificationDispatch
         {
@@ -160,7 +174,8 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             CreatedAt = Now,
             DueAt = due,
             ExpiresAt = expires,
-            State = "pending",
+            State = skipReason == null ? "pending" : "cancelled",
+            ErrorCode = skipReason,
             OrderVersion = version
         };
         await db.Insert(job);
@@ -169,32 +184,50 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
 
     public async Task Enqueue(StoredNotification n)
     {
-        if (channels.LocalLive || !channels.Push && !channels.Sms)
+        if (!channels.Live && !channels.Simulated)
             return;
         if (!db.InTransaction)
             throw new InvalidOperationException("Delivery requires the notification transaction.");
         var policy = await Policy();
         var item = n.Item;
-        if (!policy.Allows(item.EntityKind))
-            return;
         var support = item.EntityKind == "ticket";
-        if (support && presence?.For(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere &&
-            await presence.Confirm(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere)
-            return;
-        var devices = channels.Push && policy.PushEnabled ? await Active(n.Recipient).Select(d => d.Id).ToListAsync() : [];
-        var version = item.EntityKind == "order" ? await db.Context.Orders.Where(o => o.Id == item.EntityId).Select(o => (long?)o.Version).SingleAsync() : null;
+        var order = support ? null : await db.Context.Orders.Where(o => o.Id == item.EntityId)
+            .Select(o => new { o.CustomerId, o.Version }).SingleAsync();
+        long? version = order?.Version;
         var now = Now;
+        string? blocked = policy.Allows(item.EntityKind) ? null : "EVENT_DISABLED";
+        if (channels.LocalLive && blocked == null)
+        {
+            var owner = support ? await db.Context.Tickets.Where(t => t.Id == item.EntityId)
+                .Select(t => t.CustomerId).SingleOrDefaultAsync() : order?.CustomerId;
+            if (!await LocalCustomerAllowed(owner) || n.Recipient.Kind == "customer" && owner != n.Recipient.Id)
+                blocked = "RECIPIENT_NOT_ALLOWED";
+        }
+        var pushReason = blocked ?? (!channels.Push || !policy.PushEnabled ? "CHANNEL_DISABLED" : null);
+        if (pushReason == null && support && presence?.For(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere &&
+            await presence.Confirm(n.Recipient, item.EntityId) == ConversationActivity.Elsewhere)
+            pushReason = "RECIPIENT_ACTIVE";
+        var devices = pushReason == null ? await Active(n.Recipient).Select(d => d.Id).ToListAsync() : [];
+        if (devices.Count == 0) pushReason ??= "NO_REGISTERED_DEVICE";
+        var pushKey = channels.LocalLive ? LocalBusinessPush : PushPrefix;
+        if (pushReason != null)
+            await Queue(item.Id, null, null, "push", "direct", pushKey + item.Id, now, now.AddHours(24), version, pushReason);
         foreach (var device in devices)
         {
             if (support)
-                await db.Context.NotificationOutbox.Where(q => q.DeviceId == device && q.Channel == "push" && q.CreatedAt >= now - SupportPresencePolicy.BurstWindow && (q.State == "pending" || q.State == "retry") &&
+                await db.Context.NotificationOutbox.Where(q => q.DeviceId == device && q.Channel == "push" && q.DispatchKey.StartsWith(pushKey) && q.CreatedAt >= now - SupportPresencePolicy.BurstWindow && (q.State == "pending" || q.State == "retry") &&
                     db.Context.Notifications.Any(previous => previous.Id == q.NotificationId && previous.EntityKind == "ticket" && previous.EntityId == item.EntityId))
                     .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "cancelled").SetProperty(q => q.ErrorCode, "COALESCED"));
-            await Queue(item.Id, device, null, "push", "direct", item.Id + "/push/" + device, support ? now + SupportPresencePolicy.BurstWindow : now, now.AddHours(24), version);
+            await Queue(item.Id, device, null, "push", "direct", pushKey + item.Id + "/push/" + device, support ? now + SupportPresencePolicy.BurstWindow : now, now.AddHours(24), version);
         }
-        var sms = support || !n.SmsEligible || OrderSmsTemplates.For(item.EventType, n.Recipient.Kind) == null ? null : policy.SmsPurpose(item.EventType);
-        if (channels.Sms && sms != null && (n.Recipient.Kind == "customer" || policy.AdminPhone != null && policy.AdminPhone == channels.VerifiedPhone))
-            await Queue(item.Id, null, null, "sms", sms, channels.SmsDispatchPrefix + item.Id, sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version);
+        if (support) return;
+        var sms = n.SmsEligible && OrderSmsTemplates.For(item.EventType, n.Recipient.Kind) != null ? policy.SmsPurpose(item.EventType) : null;
+        var reason = blocked ?? (!channels.Sms || !policy.SmsEnabled ? "CHANNEL_DISABLED" :
+            sms == null ? "EVENT_NOT_ELIGIBLE" :
+            n.Recipient.Kind == "admin" && VerifiedAdmin(policy) == null ? "NO_VERIFIED_DESTINATION" : null);
+        var smsKey = channels.LocalLive ? LocalBusinessSms : channels.SmsDispatchPrefix;
+        await Queue(item.Id, null, null, "sms", sms ?? "direct", smsKey + item.Id,
+            sms == "fallback" && devices.Count > 0 ? now.AddMinutes(policy.WaitMinutes) : now, now.AddHours(24), version, reason);
     }
 
     public async Task<NotificationTestRegistration> TestAdmin(string sessionId, string channel, Guid? device, Guid? requestId, Guid? orderId)
@@ -204,7 +237,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
             "ChapGiti.NotificationTest." + channel);
         var prefix = channel == "sms"
             ? channels.LocalLive ? LocalSmsPrefix : channels.SmsDispatchPrefix
-            : channels.LocalLive ? LocalPushPrefix : "";
+            : PushPrefix;
         var requestKey = prefix + "test/" + channel + "/" + sessionId + "/" + (requestId ?? Guid.NewGuid()).ToString("N");
         var key = orderId == null ? requestKey : requestKey + "/" + orderId.Value.ToString("D");
         if (requestId != null && await db.Context.NotificationOutbox.AsNoTracking().SingleOrDefaultAsync(q =>
