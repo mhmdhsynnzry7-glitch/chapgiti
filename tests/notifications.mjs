@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { developmentDelivery, wantsLocalLive } from "../scripts/notification-config.mjs";
 import { frontendEnvironment } from "../scripts/dotnet-runtime.mjs";
+import { enrollmentProof, matchesPushfaWorker } from "../frontend/lib/pushfa.ts";
 import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 import { notificationTarget, notificationTime } from "../frontend/lib/notifications.ts";
 import { startNotificationPolling } from "../frontend/lib/notification-polling.ts";
@@ -30,6 +31,18 @@ for (const [name, source] of [
   ["placeholder", importWorker(sdkWorker.replace("browser-fixture-public", "YOUR_PUBLIC_KEY"))]
 ]) check(workerPublicKey(source) === null, "rejects " + name + " service worker");
 const id = "ed8f66aa-24c9-4214-abce-6d9c145bf33a";
+const proofOrigin = "https://local.example", fragment = "#device=" + id + "&proof=fixture";
+const sdkScript = proofOrigin + "/pushfa-messaging-sw.js?api_public_key=fixture-key";
+check(matchesPushfaWorker(sdkScript, proofOrigin, "fixture-key"), "official worker script can include its service public key");
+check(!matchesPushfaWorker(sdkScript, proofOrigin, "other-key") && !matchesPushfaWorker(sdkScript, "https://another.example", "fixture-key"),
+  "foreign worker origin or registration key cannot deliver device proof");
+check(enrollmentProof("/account" + fragment, proofOrigin, false)?.id === id, "foreground enrollment accepts its role-bound proof link");
+for (const path of ["https://other.example/account", "/admin/notification-settings", "/account?redirect=1", "/tickets/" + id])
+  check(enrollmentProof(path + fragment, proofOrigin, false) === null, "device confirmation rejects a foreign origin, scope or route");
+check(notificationTarget("/tickets/" + id, "customer", {entityKind:"order", entityId:id}) === null,
+  "bell rejects mismatched entity type even for a valid same-role route");
+check(notificationTarget("/account/orders/" + id, "customer", {entityKind:"order", entityId:"3b432716-66aa-4841-9f98-391b344d4822"}) === null,
+  "bell rejects a target for a different order");
 for (const [scope, paths] of [["customer", ["/account/orders/", "/tickets/"]], ["admin", ["/admin/orders/", "/admin/tickets/"]]]) {
   for (const path of paths) check(notificationTarget(path + id, scope) === path + id, scope + " internal entity target is retained");
   for (const path of ["https://evil.test/" + id, "//evil.test/" + id, "/account/orders/%2f" + id, "/account/orders/../" + id,

@@ -61,7 +61,9 @@ export async function realtimeChecks({browser,page:admin,base,check,control}) {
     const customerNotice=await notice(customer,"customer",order,"quote.issued");assert.ok(customerNotice);
     await until(()=>center(customer).locator('[data-notification-id="'+customerNotice.id+'"]').isVisible(),"customer receives quote notification live");
     check(true,"realtime customer notification arrives without manual refresh");
-    await center(customer).locator('[data-notification-id="'+customerNotice.id+'"] .notification-read').click();
+    await center(customer).locator('[data-notification-id="'+customerNotice.id+'"] .notification-open').click();
+    await customer.waitForURL(base+"/account/orders/"+order);
+    await connected(customer,center);
     await until(()=>center(customer).locator('[data-notification-id="'+customerNotice.id+'"].is-read').isVisible(),"read state reconciles with the live item");
     check((await api(customer,"GET","customer/notifications/unread-count")).unreadCount===0,"realtime mark-read keeps persisted unread count correct");
     await customer.reload();await connected(customer,center);

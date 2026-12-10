@@ -3056,6 +3056,7 @@ td button.link-button {
 .notification-item { display:flex; align-items:center; border:1px solid var(--line); border-radius:12px; margin-block:8px; overflow:hidden; background:white; }
 .notification-item.is-unread { background:#f1f7f8; border-inline-start:3px solid #236277; }
 .notification-open { min-width:0; flex:1; display:flex; flex-direction:column; align-items:stretch; text-align:start; background:transparent; color:var(--ink); padding:16px; gap:6px; overflow-wrap:anywhere; }
+.notification-open:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
 .notification-open:hover { background:#172e3b07; }
 .notification-open strong { font-size:14px; }
 .notification-open > span { font-size:12px; }

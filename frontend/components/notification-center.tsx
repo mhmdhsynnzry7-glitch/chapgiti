@@ -5,11 +5,12 @@ import PrintingIdentifier from "@/components/printing-identifier";
 
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bell, Check, CheckCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Bell, CheckCheck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import Pagination from "./pagination";
 import { sessionFetch } from "@/lib/session-client";
-import { notificationTime, type NotificationItem, type NotificationPage, type NotificationScope, type NotificationSummary } from "@/lib/notifications";
+import { notificationTarget, notificationTime, type NotificationItem, type NotificationPage, type NotificationScope, type NotificationSummary } from "@/lib/notifications";
 import { startNotificationPolling } from "@/lib/notification-polling";
 import { connectRealtime } from "@/lib/realtime-client";
 import { uniqueById, type RealtimeState } from "@/lib/realtime-connection";
@@ -116,7 +117,9 @@ export function NotificationProvider({ scope, children }: { scope: NotificationS
   return <NotificationContext.Provider value={{ scope, base, summary, error: failure?.message || "", expired: !!failure && [401,403].includes(failure.status), revision, refresh, read, busy, realtimeState }}>{children}</NotificationContext.Provider>;
 }
 
-function NotificationList() {
+function NotificationList({ close }: { close: () => void }) {
+  const router = useRouter();
+  const opening = useRef(false);
   const center = useCenter();
   const [page, setPage] = useState(1), [retry, setRetry] = useState(0), [actionError, setActionError] = useState("");
   const key = [center.base, page, 5, center.revision, retry].join(":");
@@ -137,7 +140,20 @@ function NotificationList() {
     setActionError("");
     try {
       await center.read(id);
-    } catch (cause) { setActionError(cause instanceof NotificationError ? cause.message : "خوانده‌شدن اعلان ذخیره نشد. دوباره تلاش کنید."); }
+      return true;
+    } catch (cause) {
+      setActionError(cause instanceof NotificationError ? cause.message : "خوانده‌شدن اعلان ذخیره نشد. دوباره تلاش کنید.");
+      return false;
+    }
+  }
+  async function openItem(item: NotificationItem, target: string) {
+    if (opening.current || center.busy) return;
+    opening.current = true;
+    try {
+      if (!item.readAt && !await read(item.id)) return;
+      close();
+      router.push(target);
+    } finally { opening.current = false; }
   }
   return <div className="notification-list compact">
     <div className="notification-tools">
@@ -146,11 +162,15 @@ function NotificationList() {
     {center.error && !error && <p className="notification-warning" role="status">{center.error}</p>}
     {!current && !center.expired && <p role="status" className="notification-state">در حال دریافت اعلان‌ها…</p>}
     {error && <div className="notification-state error-message" role="alert"><p>{error}</p>{center.expired ? <Link prefetch={false} href={center.scope === "admin" ? "/admin/login?next=/admin" : "/customer?next=/account"}>ورود دوباره</Link> : <button type="button" className="text-link" onClick={retryList}>تلاش دوباره</button>}</div>}
-    {data && <>{data.items.length ? <ul className="notification-items">{uniqueById(data.items).map((item: NotificationItem) => <li key={item.id} data-notification-id={item.id} className={"notification-item " + (item.readAt ? "is-read" : "is-unread")}>
-      <div className="notification-open">
-        <strong>{displayDigits(item.title)}</strong><span>{displayDigits(item.body)}</span>{item.orderCode && <span>کد سفارش <PrintingIdentifier value={item.orderCode}/></span>}<span className="notification-meta"><time dateTime={item.createdAt}>{notificationTime(item.createdAt)}</time><span>{item.readAt ? "خوانده‌شده" : "خوانده‌نشده"}</span></span>
-      </div>{!item.readAt && <button type="button" className="notification-read icon-button" aria-label={"خواندن اعلان: " + item.title} title="علامت‌گذاری به‌عنوان خوانده‌شده" disabled={center.busy} onClick={() => { void read(item.id); }}><Check size={18} aria-hidden="true" /></button>}
-    </li>)}</ul> : <p className="notification-state">هنوز اعلانی ندارید.</p>}
+    {data && <>{data.items.length ? <ul className="notification-items">{uniqueById(data.items).map((item: NotificationItem) => {
+      const target = notificationTarget(item.targetPath, center.scope, item);
+      const content = <><strong>{displayDigits(item.title)}</strong><span>{displayDigits(item.body)}</span>{item.orderCode && <span>کد سفارش <PrintingIdentifier value={item.orderCode}/></span>}<span className="notification-meta"><time dateTime={item.createdAt}>{notificationTime(item.createdAt)}</time><span>{item.readAt ? "خوانده‌شده" : "خوانده‌نشده"}</span></span></>;
+      return <li key={item.id} data-notification-id={item.id} className={"notification-item " + (item.readAt ? "is-read" : "is-unread")}>
+        {target ? <Link className="notification-open" href={target} prefetch={false}
+          onNavigate={event => { event.preventDefault(); void openItem(item, target); }}>{content}</Link>
+          : <div className="notification-open">{content}</div>}
+      </li>;
+    })}</ul> : <p className="notification-state">هنوز اعلانی ندارید.</p>}
       {data.total > data.pageSize && <Pagination page={page} pageSize={data.pageSize} total={data.total} noun="اعلان" onPageChange={setPage} />}</>}
   </div>;
 }
@@ -166,7 +186,7 @@ export function NotificationBell() {
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{center.error || (center.summary ? count.toLocaleString("fa-IR") + " اعلان خوانده‌نشده" : "در حال دریافت شمار اعلان‌ها")}</span>
   </button></PopoverTrigger><PopoverContent className="notification-popover" data-realtime-state={center.realtimeState} align="end" dir="rtl" aria-labelledby={titleId} collisionPadding={12}>
     <div className="notification-heading"><h2 id={titleId}>{title}</h2></div>
-    <NotificationList />
+    <NotificationList close={() => setOpen(false)} />
   </PopoverContent></Popover>;
 }
 

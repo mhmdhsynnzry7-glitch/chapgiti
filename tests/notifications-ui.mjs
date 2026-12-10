@@ -66,11 +66,11 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await admin.keyboard.press("Escape");
     check(await bell(admin).evaluate(element => element === document.activeElement), "Escape closes notification dropdown and restores keyboard focus");
     await ready(admin);
-    const openRequest = center(admin).locator('[data-notification-id="' + newNotice.id + '"] .notification-read');
+    const openRequest = center(admin).locator('[data-notification-id="' + newNotice.id + '"] .notification-open');
     const readResponse = admin.waitForResponse(response => response.url().endsWith("/" + newNotice.id + "/read") && response.request().method() === "POST");
-    await openRequest.click(); assert.equal((await readResponse).status(), 200); assert.equal(new URL(admin.url()).pathname, "/admin"); await admin.goto(base + "/admin/orders/" + id);
+    await openRequest.click(); assert.equal((await readResponse).status(), 200); await admin.waitForURL(base + "/admin/orders/" + id); assert.equal(await center(admin).isVisible(), false);
     await admin.getByRole("button", { name: "ارسال پیشنهاد قیمت", exact: true }).waitFor();
-    check(true, "marking an administrator notification read preserves location; order details open separately");
+    check(true, "clicking the administrator notification acknowledges it, closes the bell and opens its order");
     const detail = (await api(admin, "GET", "admin/orders/" + id)).body;
     const send = { idempotencyKey: crypto.randomUUID(), expectedVersion: detail.order.version, amountToman: 280000, scopeText: "Notification browser quoted scope", deliveryTerms: "Collect at print shop", exclusionsText: "" };
     assert.equal((await api(admin, "POST", "admin/orders/" + id + "/quotes", send)).status, 200);
@@ -95,14 +95,14 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await ready(customer);
     const failedRead = async route => route.fulfill({ status: 500, json: { error: "isolated read failure" } });
     await customer.route("**/api/customer/notifications/*/read", failedRead);
-    await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-read').click();
+    await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-open').click();
     await center(customer).getByRole("alert").waitFor();
     check(new URL(customer.url()).pathname === "/account" && (await notice(customer, "customer", id, "quote.issued")).readAt === null, "failed read-one cannot navigate or falsely mark the notification read");
     await customer.unroute("**/api/customer/notifications/*/read", failedRead);
-    await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-read').click(); await until(() => notice(customer, "customer", id, "quote.issued"), row => !!row.readAt, "read is persisted");
-    assert.equal(new URL(customer.url()).pathname, "/account"); await customer.goto(base + "/account/orders/" + id);
+    await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-open').click(); await until(() => notice(customer, "customer", id, "quote.issued"), row => !!row.readAt, "read is persisted");
+    await customer.waitForURL(base + "/account/orders/" + id);
     await customer.getByRole("button", { name: "تأیید قیمت", exact: true }).waitFor();
-    check(true, "customer can separately open their quote after reading its notification");
+    check(true, "customer quote notification opens the exact quote after successful read");
     customer.once("dialog", dialog => dialog.accept()); await customer.getByRole("button", { name: "تأیید قیمت", exact: true }).click();
     await customer.locator(".customer-quote-actions:visible").waitFor({ state: "hidden" });
     check((await notice(admin, "admin", id, "quote.accepted")).targetPath === "/admin/orders/" + id, "customer approval notifies the administrator without starting production");
@@ -122,10 +122,11 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     check(actionRefreshes > 0, "successful administrator actions trigger a notification refresh independently of the poll timer");
     const printingNotice = await notice(customer, "customer", id, "order.printing");
     await customer.goto(base + "/account"); await ready(customer);
-    await center(customer).locator('[data-notification-id="' + printingNotice.id + '"] .notification-read').click();
+    await center(customer).locator('[data-notification-id="' + printingNotice.id + '"] .notification-open').click();
+    await customer.waitForURL(base + "/account/orders/" + id);
     await until(() => notice(customer, "customer", id, "order.printing"), row => !!row.readAt, "read-one persists");
     await customer.reload(); await ready(customer);
-    check(await center(customer).locator('[data-notification-id="' + printingNotice.id + '"].is-read').isVisible(), "read-without-opening survives refresh with a persistent read timestamp");
+    check(await center(customer).locator('[data-notification-id="' + printingNotice.id + '"].is-read').isVisible(), "read state survives refresh with a persistent read timestamp");
     const conversation = await api(customer, "POST", "tickets", {
       idempotencyKey: crypto.randomUUID(), subject: "Browser support conversation", message: "Synthetic customer question"
     });
@@ -138,8 +139,7 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     const archiveNotice=await notice(customer,"customer",ticket,"ticket.message");
     await customer.goto(base+"/account");await ready(customer);
     await center(customer).locator('[data-notification-id="'+archiveNotice.id+'"] .notification-open').click();
-    assert.equal(new URL(customer.url()).pathname, "/account");
-    await customer.goto(base+"/tickets/"+ticket);await customer.locator(".ticket-thread").waitFor();
+    await customer.waitForURL(base+"/tickets/"+ticket);await customer.locator(".ticket-thread").waitFor();
     check(await customer.locator('.ticket-bubble.admin').count()===1,"prior support messages are accessible by opening the authorized thread");
     const paginationRequest = await submitPrintRequest(customer, base, {
       idempotencyKey: crypto.randomUUID(), title: "Notification pagination", spec

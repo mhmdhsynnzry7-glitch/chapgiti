@@ -118,7 +118,14 @@ export async function smartNotificationUi(customer, admin, base, check) {
     state.devices[0].active=true;
     return route.fulfill({json:{ok:true}});
   });
-  await customer.goto(base+"/account?acceptance-test=1#device="+device+"&proof=fixture-device-proof");
+  await customer.goto(base+"/account?acceptance-test=1");
+  await button(customer,"فعال‌سازی اعلان روی گوشی و مرورگر").waitFor();
+  await customer.evaluate(device => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
+    data:{type:"pushfaMessage",url:"/account#device="+device+"&proof=fixture-device-proof"}
+  })), device);
+  check(!await button(customer,"تأیید اتصال این دستگاه به حساب من").isVisible(),
+    "a fabricated foreground message cannot display a confirmation action");
+  await customer.evaluate(device => { location.hash="device="+device+"&proof=fixture-device-proof"; }, device);
   await button(customer,"تأیید اتصال این دستگاه به حساب من").click();
   await customer.getByText("این دستگاه تأیید شد.",{exact:true}).waitFor();
   check(state.devices[0].active && !customer.url().includes("proof="), "proof link activates the enrolled browser and removes the proof fragment");

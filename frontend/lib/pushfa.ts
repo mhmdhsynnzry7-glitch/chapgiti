@@ -1,5 +1,25 @@
 import { workerPublicKey } from "./pushfa-worker.mjs";
 
+// Both the OS notification link and the official worker's foreground message
+// carry the same short-lived, session-bound enrollment proof.
+export function enrollmentProof(link: unknown, origin: string, admin: boolean) {
+  if (typeof link !== "string" || !URL.canParse(link, origin)) return null;
+  const url = new URL(link, origin);
+  if (url.origin !== origin || url.username || url.password || url.search ||
+      url.pathname !== (admin ? "/admin/notification-settings" : "/account")) return null;
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const id = fragment.get("device"), value = fragment.get("proof");
+  return id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) &&
+    value && value.length <= 3000 ? { id, value } : null;
+}
+
+export function matchesPushfaWorker(scriptUrl: string, origin: string, publicKey: string | null) {
+  if (!publicKey || !URL.canParse(scriptUrl)) return false;
+  const url = new URL(scriptUrl);
+  return url.origin === origin && url.pathname === "/pushfa-messaging-sw.js" && !url.hash &&
+    (!url.search || (Array.from(url.searchParams.keys()).length === 1 && url.searchParams.get("api_public_key") === publicKey));
+}
+
 type PushfaSdk = {
   requestPermission(): Promise<string | null>;
   getSubscriberId(): string | null;

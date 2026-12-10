@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { api } from "@/lib/api-client";
-import { consentToPush, preparePushfa } from "@/lib/pushfa";
+import { consentToPush, enrollmentProof, matchesPushfaWorker, preparePushfa } from "@/lib/pushfa";
 import { NotificationTestFeedback, useNotificationTest } from "./notification-test";
 
 type Device = { id: string; createdAt: string; active: boolean; current: boolean };
@@ -25,13 +25,37 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
   const reload = useCallback(async () => setData(await api<Preferences>(root)), [root]);
 
   useEffect(() => {
-    const fragment = new URLSearchParams(location.hash.slice(1));
-    const id = fragment.get("device");
-    const value = fragment.get("proof");
-    if (!id || !value) return;
-    history.replaceState(null, "", location.pathname + location.search);
-    queueMicrotask(() => { setProof({ id, value }); setOpen(true); });
-  }, []);
+    let active = true;
+    function present(link: unknown) {
+      const received = enrollmentProof(link, location.origin, admin);
+      if (!received || !active) return false;
+      setProof(received);
+      setOpen(true);
+      return true;
+    }
+    function fromLocation() {
+      if (present(location.origin + location.pathname + location.hash))
+        history.replaceState(history.state, "", location.pathname + location.search);
+    }
+    async function fromWorker(event: MessageEvent) {
+      const worker = event.source;
+      if (!event.isTrusted || event.data?.type !== "pushfaMessage" || !(worker instanceof ServiceWorker) ||
+          !enrollmentProof(event.data.url, location.origin, admin)) return;
+      // The SDK installs the same-origin script under a dedicated push scope.
+      const registrations = await navigator.serviceWorker.getRegistrations().catch(() => []);
+      if (!registrations.some(registration => registration.active === worker)) return;
+      const prefs = await api<Preferences>(root).catch(() => null);
+      if (prefs?.available && matchesPushfaWorker(worker.scriptURL, location.origin, prefs.publicKey)) present(event.data.url);
+    }
+    queueMicrotask(fromLocation);
+    window.addEventListener("hashchange", fromLocation);
+    navigator.serviceWorker?.addEventListener("message", fromWorker);
+    return () => {
+      active = false;
+      window.removeEventListener("hashchange", fromLocation);
+      navigator.serviceWorker?.removeEventListener("message", fromWorker);
+    };
+  }, [admin, root]);
 
   useEffect(() => {
     if (!open) return;
@@ -76,7 +100,7 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
     const subscriberId = await consentToPush();
     await post(root, { subscriberId });
     await reload();
-    if (data.ownerApprovalRequired) { setMessage("درخواست ثبت شد. مدیر کد درخواست این مرورگر را تأیید می‌کند. سپس اعلان تأیید را روی همین دستگاه باز کنید."); return; }
+    if (data.ownerApprovalRequired) { setMessage("درخواست ثبت شد. مدیر کد درخواست این مرورگر را تأیید می‌کند. این صفحه را باز نگه دارید. پس از دریافت پوش، دکمهٔ تأیید اینجا ظاهر می‌شود. می‌توانید اعلان دستگاه را هم باز کنید."); return; }
     setMessage("برای اتصال حساب، اعلان تأیید را روی همین دستگاه باز کنید.");
   }
 
