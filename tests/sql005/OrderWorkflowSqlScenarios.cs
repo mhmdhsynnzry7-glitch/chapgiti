@@ -13,16 +13,16 @@ internal static class OrderWorkflowSqlScenarios
         await api.Request(api.Administrator,"PUT","admin/settings",new JsonObject {
             ["site"]=settings["site"]!.DeepClone(),["rates"]=settings["rates"]!.DeepClone(),
             ["orderRequirements"]=new JsonObject{["book-printing"]=true,["publishing"]=false,["cover-design"]=false,["page-layout"]=false,["catalog-printing"]=false}},400);
-        checks.Check((await api.Request(api.Guest,"GET","public/bootstrap"))["orderRequirements"]!.AsObject().All(option=>option.Value!.GetValue<bool>()),"public bootstrap requires a PDF for every print service");
+        checks.Check((await api.Request(api.Guest,"GET","public/bootstrap"))["orderRequirements"]!.AsObject().All(option=>option.Value!.GetValue<bool>()),"public bootstrap requires an initial document for every print service");
         var before=await Snapshot(db);
         await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Creation("book-printing"),400,"ORDER_FILE_COUNT");
         var forged=OrderWorkflowApi.Creation("book-printing");forged["requiresPdf"]=false;forged["hasFile"]=true;
         await api.Request(api.Customer,"POST","orders",forged,400,"ORDER_FILE_COUNT");
         await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),Encoding.ASCII.GetBytes("%PDF-fake")),400,"ORDER_FILE_TYPE_INVALID");
-        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),OrderWorkflowFixtures.Pdf(),"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
+        await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(OrderWorkflowApi.Creation("book-printing"),Encoding.UTF8.GetBytes("not a document"),"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
         checks.Check(await Snapshot(db)==before,"invalid required-PDF intake leaves SQL orders/files/events/receipts/notifications untouched");
         var body=OrderWorkflowApi.Creation("book-printing");
-        var id=(await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(body,OrderWorkflowFixtures.Pdf()),201))["id"]!.ToString();
+        var id=(await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(body,OrderWorkflowFixtures.Pdf(),"text/plain"),201))["id"]!.ToString();
         await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(body,OrderWorkflowFixtures.Pdf()));
         await api.Request(api.Customer,"POST","orders",OrderWorkflowApi.Multipart(body,OrderWorkflowFixtures.Pdf("different")),409);
         var original=(await db.Read("SELECT * FROM dbo.Files WHERE order_id=@p0",id))!;var originalId=original.Str("id");

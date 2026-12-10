@@ -37,5 +37,5 @@ public sealed class OrdersController(OrderService orders, OrderSubmissionPolicy 
     public async Task<IResult> Track(JsonObject body) => Respond(await orders.Track(body));
     [HttpPost("orders/{id:guid}/files")]
     [RequestSizeLimit(ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit)]
-    public async Task<IResult> Upload(string id,[FromQuery] string? revisionId=null) => Respond(await orders.Upload(id, new HttpUploadContent(Request),revisionId));
+    public async Task<IResult> Upload(string id,[FromQuery] string? revisionId=null,[FromQuery] Guid? requestId=null) => Respond(await orders.Upload(id, new HttpUploadContent(Request),revisionId,requestId));
 }

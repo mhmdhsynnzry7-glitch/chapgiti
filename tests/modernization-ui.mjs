@@ -88,7 +88,9 @@ const build = start("dotnet", ["build", "backend/tests/ChapGiti.AuthenticationTe
 assert.equal(await new Promise(resolve => build.once("exit", resolve)), 0, "The test backend must compile.");
 let browser, page, apiOrigin;
 try {
-  const backend = start("dotnet", ["backend/tests/ChapGiti.AuthenticationTests/bin/Verification/net10.0/ChapGiti.AuthenticationTests.dll", "--serve-ui", ...(otpBypass ? ["--otp-bypass"] : [])], { cwd: root, env: { ...cleanEnv, CHAP_GITI_TEST_SITE_URL: base } }, "ui-backend");
+  const uploadTemp = path.resolve(process.env.CHAP_BROWSER_EVIDENCE || ".qa", "uploads-temp-"+process.pid);
+  if (process.argv.includes("--admin-v2")) mkdirSync(uploadTemp,{recursive:true});
+  const backend = start("dotnet", ["backend/tests/ChapGiti.AuthenticationTests/bin/Verification/net10.0/ChapGiti.AuthenticationTests.dll", "--serve-ui", ...(otpBypass ? ["--otp-bypass"] : [])], { cwd: root, env: { ...cleanEnv, ...(process.argv.includes("--admin-v2") ? {ASPNETCORE_TEMP:uploadTemp} : {}), CHAP_GITI_TEST_SITE_URL: base } }, "ui-backend");
   apiOrigin = await new Promise((resolve, reject) => {
     let output = "";
     const timer = setTimeout(() => reject(new Error("Memory-only API did not announce its origin.")), 30_000);
@@ -165,7 +167,7 @@ try {
   if(process.argv.includes("--admin-v2")) {
     await login(page,adminPhone); await adminLogin(page,"/admin");
     const {adminV2Checks}=await import("./admin-v2-ui.mjs");
-    await adminV2Checks({page,browser,base,apiOrigin,check,control});
+    await adminV2Checks({page,browser,base,apiOrigin,check,control,serverPids:[backend.pid,web.pid],uploadTemp});
   } else if(process.argv.includes("--order-management")) {
     await login(page,adminPhone);
     const {orderManagementChecks}=await import("./order-management-ui.mjs");

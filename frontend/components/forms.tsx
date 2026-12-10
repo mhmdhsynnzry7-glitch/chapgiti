@@ -3,6 +3,8 @@ import {displayDigits,normalizeDigits} from "@/lib/persian-digits";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { formatToman } from "@/lib/money";
 import { useApiResource } from "@/hooks/use-api-resource";
+import { uploadFileRequest } from "@/lib/upload-client";
+import { UploadProgress } from "./upload-progress";
 import FilePicker, {validateSelection} from "./ticket-attachments";
 import type { ServiceFilePolicy } from "@/lib/order-requirements";
 import Link from "next/link";
@@ -123,6 +125,7 @@ function OrderFormFields({
   const [result, setResult] = useState<OrderReceipt | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [uploaded, setUploaded] = useState<string[]>([]);
+  const [progress,setProgress] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [service, setService] = useState(initialService);
   const policies = useApiResource<Record<string,ServiceFilePolicy>>("orders/file-policies",true);
@@ -153,7 +156,7 @@ function OrderFormFields({
       const multipart = new FormData();
       multipart.set("payload", JSON.stringify(payload));
       for(const file of files) multipart.append("file",file);
-      const data = await api<OrderReceipt>("orders", {method:"POST",body:multipart});
+      const data = await uploadFileRequest("/api/orders", multipart, setProgress) as OrderReceipt;
       setResult(data);
       try {
         clearRequestSpec(sessionStorage);
@@ -235,6 +238,7 @@ function OrderFormFields({
   return (
     <form onSubmit={submit} onChange={() => {if(!sending.current) requestKey.current=null;}} aria-busy={pending} className="calculator-layout">
       <div className="panel">
+        {pending && <UploadProgress value={progress}/>}
         <div className="panel-title">
           <h2>درخواست چاپ و نشر</h2>
           <span>ثبت سفارش اولیه</span>
@@ -290,7 +294,7 @@ function OrderFormFields({
           <span>۲</span> فایل‌های درخواست
         </div>
         {policy && <p>{service==="book-printing"||service==="booklet-printing" ? "یک تا سه فایل PDF یا Word بارگذاری کنید. فایل Word برای ثبت درخواست کافی است." : policy.minimumFiles===2 ? "حداقل دو و حداکثر سه فایل مرتبط با درخواست خود بارگذاری کنید." : "یک تا سه فایل مرتبط با درخواست خود بارگذاری کنید."}</p>}
-        {policy ? <FilePicker label="فایل‌های درخواست چاپ" disabled={pending} limits={{count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions}} minimum={policy.minimumFiles} files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
+        {policy ? <FilePicker label="فایل‌های درخواست چاپ" disabled={pending} progress={progress} limits={{count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions}} minimum={policy.minimumFiles} files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
         {files.length>0 && selectionError && policy && <p role="alert">{selectionError}</p>}
         <div className="form-section-label">
           <span>۳</span> مشخصات چاپ

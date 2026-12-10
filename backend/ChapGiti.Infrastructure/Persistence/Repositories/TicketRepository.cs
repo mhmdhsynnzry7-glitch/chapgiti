@@ -148,11 +148,16 @@ internal sealed class TicketRepository(SqlStore db) : ITicketRepository
     }
     public async Task<Dictionary<string, object?>?> FindTicket(string id, bool administrator, string? customerId, bool locked)
     {
-        var sql = await Projection();
-        if(locked)sql=sql.Replace("FROM dbo.Tickets t JOIN", "FROM dbo.Tickets t WITH(UPDLOCK,HOLDLOCK) JOIN");
-        sql += " WHERE t.id=@p0" +
-            (administrator ? "" : " AND t.customer_id=@p1");
-        return await db.One(sql, administrator ? [id] : [id, customerId]);
+        var filter = " WHERE t.id=@p0" + (administrator ? "" : " AND t.customer_id=@p1");
+        object?[] parameters = administrator ? [id] : [id, customerId];
+        if (locked)
+        {
+            // Writers must own the conversation row before touching its message indexes.
+            // The inbox projection also reads last-message and unread ranges and is for display only.
+            return await db.One("SELECT t.* FROM dbo.Tickets t WITH (UPDLOCK,HOLDLOCK)" + filter, parameters);
+        }
+        var projection = await Projection();
+        return await db.ReadOnly(() => db.One(projection + filter, parameters));
     }
 
 }

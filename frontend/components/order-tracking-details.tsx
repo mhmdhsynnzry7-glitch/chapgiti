@@ -1,3 +1,4 @@
+import PrivateDownloadLink from "./private-download-link";
 import { ActionSummary } from "./order-attention";
 import OrderProgress, {nextOrderAction} from "./order-progress";
 import Link from "next/link";
@@ -136,7 +137,7 @@ export default function OrderTrackingDetails({
             <ul>
               {result.files.map((file) => (
                 <li key={file.id}>
-                  <a href={"/api/customer/files/" + file.id}>{file.name}</a>
+                  <PrivateDownloadLink href={"/api/customer/files/" + file.id}>{file.name}</PrivateDownloadLink>
                   {" · "}
                   <span>{file.name.split(".").pop()?.toUpperCase()} · {file.created_at && date(file.created_at)}</span>
                   {file.fileVersion && (

@@ -8,7 +8,7 @@ export type Ticket = {
   last_message?: string | null; last_actor?: string | null;
 };
 export type AttachmentLimits = { count: number; bytes: number; extensions?: string[] };
-export const defaultTicketLimits: AttachmentLimits = { count: 3, bytes: 50 * 1024 * 1024 };
+export const defaultTicketLimits: AttachmentLimits = { count: 3, bytes: 100 * 1024 * 1024 };
 export type TicketPage = { attachmentLimits?: AttachmentLimits; readOnly?:boolean; items: Ticket[]; total: number; page: number; pageSize: number; orderLinksAvailable: boolean };
 export const ticketTime = (value: string) => new Date(value).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
 export type TicketMessage = { id: string; actor: string; message: string; created_at: string; read_at?: string | null; attachments?: {id:string;name:string;size:number;mime:string;created_at?:string}[] };

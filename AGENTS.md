@@ -130,7 +130,7 @@ The owner's standing authorization of 2026-11-23 covers required, reviewed migra
 
 - Maintain CSRF/origin protections and rate limiting around sensitive endpoints.
 
-- Validate uploads by size, type, ownership, and storage path; PDFs must remain in private storage. Use the backend per-service intake policy. Accept at most three private source files of up to 50 MiB each. Book and booklet allow PDF/DOC/DOCX. Services with graphical material also allow PSD/ZIP/PNG/JPG/JPEG/WebP. Production requires a reviewed PDF.
+- Validate uploads by size, type, ownership, and storage path; PDFs must remain in private storage. Use the backend per-service intake policy. Accept at most three private source files of up to 100 MiB each (301 MiB multipart envelope). All services accept validated PDF/DOC/DOCX/ZIP/PSD/PNG/JPG/JPEG/WebP at intake, including books and booklets. Production requires a reviewed PDF.
 
 - Avoid logging passwords, session values, sensitive documents, or personal information.
 
@@ -536,7 +536,7 @@ Open this repository as the Codex working directory for automatic discovery: sca
 
 - Device enrollment requires consent and proof received at that device, bound to the current session. Protect customer and administrator recipients independently. Never accept a destination from a business request.
 - Same SQL transaction for inbox and outbox, provider HTTP only after commit. Recheck ownership, read state, order version and session. Unknown or unclicked delivery never authorizes a fallback SMS. No historical replay.
-- Use Mock or Disabled in Development and tests. Only server-authenticated receipts can confirm delivery. Keep account-specific workers and private configuration outside Git. Match batch receipts to the exact subscriber in data.recipients before reconciling delivery. Check the installed Development worker with npm run pushfa:check:dev. See docs/SMART-NOTIFICATIONS-FA.md for activation.
+- Use Mock or Disabled in normal Development and tests. The NotificationAcceptance profile permits live delivery only to its configured test phone and device, using a dedicated guarded LocalDB catalog and loopback HTTPS origin. Only server-authenticated receipts can confirm delivery. Keep account-specific workers and private configuration outside Git. Match batch receipts to the exact subscriber in data.recipients before reconciling delivery. Check the installed Development worker with npm run pushfa:check:dev. See docs/SMART-NOTIFICATIONS-FA.md for activation.
 
 ## 20. Approved scoped SignalR delivery — 2026-11-14
 

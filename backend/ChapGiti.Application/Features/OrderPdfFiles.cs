@@ -10,7 +10,7 @@ public sealed class OrderPdfFiles(IOrderRepository orders, IOrderCorrectionRepos
     public async Task<PreparedOrderPdf> Prepare(IUploadContent upload)
     {
         var bytes = await upload.Read(limits.MaxBytes);
-        if (!string.Equals(upload.ContentType?.Split(';')[0].Trim(),"application/pdf",StringComparison.OrdinalIgnoreCase))
+        if (!PrivateDocumentFormat.MatchesDeclaration(".pdf",upload.ContentType))
             throw new UseCaseException(ErrorKind.UnsupportedMedia, "فقط فایل PDF مجاز است.", code: "PDF_TYPE_INVALID");
         if (!PdfFormat.IsPdf(bytes)) throw InvalidPdf();
         string name;
@@ -21,11 +21,11 @@ public sealed class OrderPdfFiles(IOrderRepository orders, IOrderCorrectionRepos
             throw new UseCaseException(ErrorKind.Invalid, "نام فایل PDF معتبر نیست.", code: "PDF_NAME_INVALID");
         return new(name, bytes);
     }
-    public async Task<OrderFileRecord> Save(string orderId, PreparedOrderPdf pdf, string? correctionId, List<string> written)
+    public async Task<OrderFileRecord> Save(string orderId, PreparedOrderPdf pdf, string? correctionId, List<string> written, Guid? requestId = null)
     {
         var current = await corrections.Files(orderId);
         if (current.Count(file => file.RevisionId == correctionId) >= 5) throw new UseCaseException(ErrorKind.Invalid, "حداکثر ۵ فایل برای هر مرحله مجاز است؛ تاریخچهٔ فایل‌ها حذف نمی‌شود.", code: "ORDER_FILE_LIMIT");
-        var id = Input.NewId(); var key = orderId + "/" + id + ".pdf";
+        var id = requestId?.ToString("D") ?? Input.NewId(); var key = orderId + "/" + id + ".pdf";
         var version = Math.Max(current.Count, current.Select(file => file.FileVersion ?? 0).DefaultIfEmpty().Max()) + 1;
         var file = new OrderFileRecord(id, orderId, key, pdf.Name, pdf.Bytes.Length, Input.Now(), correctionId, version);
         await storage.WritePdf(key, pdf.Bytes); written.Add(key);
@@ -40,7 +40,7 @@ public sealed class OrderPdfFiles(IOrderRepository orders, IOrderCorrectionRepos
         var existing = await corrections.Files(orderId);
         var version = Math.Max(existing.Count, existing.Select(file => file.FileVersion ?? 0).DefaultIfEmpty().Max()) + 1;
         var file = new OrderFileRecord(id, orderId, key, input.Name, input.Size, Input.Now(), null, version);
-        await storage.WritePdf(key, await input.Source.Read(input.Size));
+        await storage.WriteOrderUpload(key, input.Source, input.Size);
         written.Add(key);
         await orders.InsertFile(id, orderId, key, file.Name, file.Size, file.CreatedAt);
         await corrections.LinkFile(orderId, id, null, version);

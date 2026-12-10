@@ -120,9 +120,9 @@ export async function finalUatChecks({ page, base, check }) {
   );
   await page.screenshot({ path: folder + "/magazine-mobile.png" });
   await page.goto(base + "/tickets");
-  await page.locator("#new-ticket").waitFor();
+  await page.getByRole("button",{name:"درج تیکت جدید"}).waitFor();
   check(
-    (await page.getByRole("table").count()) > 0,
+    (await page.getByRole("table").count()) === 0 && await page.getByRole("searchbox").isVisible(),
     "support list and composer are available",
   );
   await page.goto(base + "/order");
@@ -201,13 +201,14 @@ export async function finalUatChecks({ page, base, check }) {
   await checkQuoteSummary(page, await quote.json(), check);
   await page.locator(".calculation-result").screenshot({ path: folder + "/calculator-mobile.png" });
   await page.goto(base+"/tickets");
+  await page.getByRole("button",{name:"درج تیکت جدید"}).click();
   const subject=page.locator("#new-ticket input[name=subject]");
   await subject.fill("ک");
   await subject.evaluate(e=>e.reportValidity());
   check(/[\u0600-\u06ff]/.test(await subject.evaluate(e=>e.validationMessage)), "invalid ticket subject has localized native validation");
   await page.locator("#new-ticket input[name=subject]").fill("درخواست آزمایشی چاپ");
   await page.locator("#new-ticket textarea").fill("لطفاً نمونه کتاب را بررسی کنید.");
-  await page.locator("#new-ticket button").click();
+  await page.getByRole("button",{name:"ثبت و ارسال تیکت",exact:true}).click();
   await page.waitForURL(/\/tickets\/[\da-f-]{36}$/);
   const ticket=page.url().split("/").at(-1);
   const manager=await page.context().newPage();

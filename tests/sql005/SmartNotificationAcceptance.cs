@@ -285,5 +285,20 @@ internal static class SmartNotificationAcceptance
         checks.Check(report["report"]!.AsArray().Count>0, "administrator receives persisted grouped delivery statistics");
         checks.Check(report["reportToday"]!.AsArray().Any(row => row!["channel"]!.ToString() == "sms" && row["attempted"]!.GetValue<int>() > 0) &&
             report["smsTemplates"]!.AsObject().Count == 7, "admin gets daily dispatch figures and seven readiness flags without credentials");
+        string? lastReply = null;
+        for (var round = 0; round < 4; round++)
+        {
+            var keys = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid().ToString()).ToArray();
+            var replies = keys.Select(key => checks.Request(admin, "POST", "admin/tickets/" + ticket + "/messages",
+                new { message = "Synthetic concurrent support reply", idempotencyKey = key }, 201));
+            var concurrent = replies.Append(checks.Request(second, "GET", "tickets/" + ticket));
+            if (lastReply is not null)
+                concurrent = concurrent.Append(checks.Request(second, "POST", "tickets/" + ticket + "/read", new {messageIds = new[]{lastReply}}));
+            await Task.WhenAll(concurrent);
+            lastReply = keys[^1];
+            var thread = await checks.Request(admin, "GET", "admin/tickets/" + ticket);
+            checks.Check(keys.All(key => thread["messages"]!.AsArray().Count(message => message!["id"]!.ToString() == key) == 1),
+                "all simultaneous administrator replies persist exactly once during a customer read");
+        }
     }
 }

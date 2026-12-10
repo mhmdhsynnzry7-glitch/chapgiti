@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using ChapGiti.Acceptance;
+using ChapGiti.Application.Common;
+using ChapGiti.Infrastructure.Storage;
+using Microsoft.Extensions.Configuration;
 
 namespace ChapGiti.AuthenticationTests;
 
@@ -14,6 +17,25 @@ internal static class SupportFilesScenarios
             key => key == "database-unavailable" ? Task.FromException<bool>(new IOException()) : Task.FromResult(key == "committed"),
             removed.Add);
         check(removed.SequenceEqual(["rolled-back"]), "ambiguous commit compensation keeps referenced and unverifiable private files");
+
+        var missingFileRoot = Directory.CreateTempSubdirectory("chapgiti-missing-file-");
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Storage:Root"] = missingFileRoot.FullName }).Build();
+            var store = new PrivateFileStore(config);
+            var id = Guid.NewGuid().ToString();
+            foreach (var open in new Func<Task<Stream>>[] { () => store.OpenTicketFile(id), () => store.OpenOrderFile(id + "/" + id + ".pdf") })
+            {
+                try { await using var missing = await open(); check(false, "missing private file must report unavailable"); }
+                catch (UseCaseException error) {
+                    check(error.Kind == ErrorKind.NotFound && error.Code == "PRIVATE_FILE_MISSING" &&
+                        !Directory.EnumerateFileSystemEntries(missingFileRoot.FullName).Any(),
+                        "missing stored attachment returns its public error and creates no substitute");
+                }
+            }
+        }
+        finally { missingFileRoot.Delete(); }
 
         // Two uniform 2×2 images encoded by sharp, independent of uploaded filenames.
         var jpeg=Convert.FromBase64String("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAB//Z");

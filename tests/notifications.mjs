@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { developmentDelivery } from "../scripts/notification-config.mjs";
 import { frontendEnvironment } from "../scripts/dotnet-runtime.mjs";
 import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 import { notificationTarget, notificationTime } from "../frontend/lib/notifications.ts";
@@ -7,8 +8,13 @@ import { startNotificationPolling } from "../frontend/lib/notification-polling.t
 let checks = 0;
 const check = (condition, name) => { assert.ok(condition, name); checks++; console.log("PASS " + name); };
 const frontendEnv = frontendEnvironment({ PUSHFA_API_PRIVATE_KEY: "server-fixture", PUSHFA_API_PUBLIC_KEY: "service-fixture",
-  NOTIFICATIONS_PROVIDER_MODE: "Mock", MELIPAYAMAK_PASSWORD: "sms-fixture", SITE_URL: "https://example.invalid" });
+  NOTIFICATIONS_PROVIDER_MODE: "Mock", SMS_ENABLED:"true", MELIPAYAMAK_PASSWORD: "sms-fixture", SITE_URL: "https://example.invalid" });
 check(Object.keys(frontendEnv).join() === "SITE_URL", "Next.js process receives no provider keys, credentials or delivery switches");
+check(developmentDelivery.NOTIFICATIONS_PROVIDER_MODE === "Mock" &&
+  [developmentDelivery.SMS_ENABLED, developmentDelivery.OTP_ENABLED, developmentDelivery.Sms__Enabled,
+   developmentDelivery.Otp__Enabled, developmentDelivery.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY,
+   developmentDelivery.NOTIFICATIONS_ALLOW_LIVE_TESTS].every(flag=>flag==="false"),
+  "regular Development disables both raw and mapped external delivery switches");
 const sdkWorker = "https://sdk.pushfa.com/dynamic-v2.js?api_public_key=browser-fixture-public";
 const importWorker = url => `importScripts("${url}");`;
 check(workerPublicKey(importWorker(sdkWorker)) === "browser-fixture-public", "root worker selects its own service from the official loader");

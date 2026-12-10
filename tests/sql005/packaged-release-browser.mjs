@@ -81,6 +81,7 @@ export async function checkPackagedBrowser(site, password, fileBytes) {
     check(true, "signed-in customer submits an order PDF and opens the resulting order");
     await customer.setViewportSize({width:390,height:844});
     await customer.goto(site.origin + "/tickets");
+    await customer.getByRole("button",{name:"درج تیکت جدید"}).click();
     const form = customer.locator("#new-ticket");
     await form.getByLabel("موضوع تیکت").fill("پشتیبانی آزمایشی مرورگر بسته");
     await form.getByLabel("متن درخواست").fill("فایل پیام اول از داخل مرورگر ارسال شد.");
@@ -90,7 +91,7 @@ export async function checkPackagedBrowser(site, password, fileBytes) {
     check(await form.getByText("release-smoke.pdf",{exact:true}).isVisible(), "initial general-ticket attachment is selected in the mobile form");
     const previousFrames = notificationFrames;
     const pendingTicket = posted(customer,"/api/tickets/attachments");
-    await form.getByRole("button",{name:"ارسال تیکت",exact:true}).click();
+    await form.getByRole("button",{name:"ثبت و ارسال تیکت",exact:true}).click();
     const created = await pendingTicket;
     assert.equal(created.status(), 201);
     const {id} = await created.json();

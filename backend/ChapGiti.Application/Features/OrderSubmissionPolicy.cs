@@ -15,8 +15,7 @@ public sealed class OrderSubmissionPolicy(TicketAttachmentPolicy limits, IConten
     {
         if (!PrintServiceRequirements.Services.TryGetValue(service, out var label))
             throw new UseCaseException(ErrorKind.Invalid, "خدمت چاپ انتخاب‌شده معتبر نیست.", code:"ORDER_SERVICE_INVALID");
-        var textOnly = service is "book-printing" or "booklet-printing";
-        return new(label, textOnly ? [".pdf", ".doc", ".docx"] : PrivateDocumentFormat.Types.Keys.ToArray(),
+        return new(label, PrivateDocumentFormat.Types.Keys.ToArray(),
             minimums[service]?.GetValue<int>() ?? (service == "page-layout" ? 2 : 1), 3, limits.MaxBytes);
     }
     public int MaxFileSize => limits.MaxBytes;

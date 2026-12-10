@@ -176,7 +176,7 @@ public sealed class AdminOrderService(
     public async Task<UseCaseResult> Download(string id)
     {
         var row = await repository.FindFile(id) ?? throw new UseCaseException(ErrorKind.NotFound, "فایل پیدا نشد.");
-        return UseCaseResult.File(await files.ReadPdf(row.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(row.Str("name")).ToLowerInvariant(), "application/octet-stream"), row.Str("name"), sandbox: true);
+        return UseCaseResult.File(await files.OpenOrderFile(row.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(row.Str("name")).ToLowerInvariant(), "application/octet-stream"), row.Str("name"), sandbox: true);
     }
 
     public async Task<UseCaseResult> Customers()

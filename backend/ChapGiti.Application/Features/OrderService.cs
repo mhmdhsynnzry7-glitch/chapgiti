@@ -278,7 +278,7 @@ public sealed class OrderService(
         var customer = (await sessions.Customer())!;
         var file = await repository.FindOwnedFile(id, customer.Str("id"))
             ?? throw new UseCaseException(ErrorKind.NotFound, "فایل پیدا نشد.");
-        return UseCaseResult.File(await files.ReadPdf(file.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(file.Str("name")).ToLowerInvariant(), "application/octet-stream"), file.Str("name"), sandbox: true);
+        return UseCaseResult.File(await files.OpenOrderFile(file.Str("object_key")), ChapGiti.Domain.Printing.PrivateDocumentFormat.Types.GetValueOrDefault(Path.GetExtension(file.Str("name")).ToLowerInvariant(), "application/octet-stream"), file.Str("name"), sandbox: true);
     }
 
     private async Task AddCustomerAttention(Dictionary<string,object?> order,string customerId)
@@ -300,7 +300,7 @@ public sealed class OrderService(
         });
     }
 
-    public async Task<UseCaseResult> Upload(string orderId, IUploadContent upload, string? revisionId = null)
+    public async Task<UseCaseResult> Upload(string orderId, IUploadContent upload, string? revisionId = null, Guid? requestId = null)
     {
         var customer = await sessions.Customer();
         await sessions.Limit("upload", 20);
@@ -308,12 +308,28 @@ public sealed class OrderService(
             throw new UseCaseException(ErrorKind.NotFound, "سفارش معتبر نیست.");
         var prepared = await pdfs.Prepare(upload);
         var written = new List<string>();
+        bool replay = false;
         ChapGiti.Application.Orders.OrderFileRecord saved;
         try
         {
             saved = await unitOfWork.Transaction(async () =>
             {
                 var order = await repository.LockOwnedOrder(orderId, upload.OrderCode, customer!.Str("id")) ?? throw new UseCaseException(ErrorKind.NotFound, "سفارش معتبر نیست.");
+                if (requestId is { } key)
+                {
+                    var duplicate = (await correctionRepository.Files(orderId)).FirstOrDefault(f => f.Id == key.ToString("D"));
+                    if (duplicate != null)
+                    {
+                        if (duplicate.Name != prepared.Name || duplicate.Size != prepared.Bytes.Length || revisionId != null && duplicate.RevisionId != revisionId)
+                            throw new UseCaseException(ErrorKind.Conflict,"مشخصات فایل با ارسال قبلی تفاوت دارد.",code:"ORDER_UPLOAD_CONFLICT");
+                        await using var old = await files.OpenOrderFile(duplicate.ObjectKey);
+                        var existingDigest = await SHA256.HashDataAsync(old);
+                        if (!SHA256.HashData(prepared.Bytes).SequenceEqual(existingDigest))
+                            throw new UseCaseException(ErrorKind.Conflict,"محتوای فایل با ارسال قبلی تفاوت دارد.",code:"ORDER_UPLOAD_CONFLICT");
+                        replay = true;
+                        return duplicate;
+                    }
+                }
                 if (!new[] { "new", "review" }.Contains(order.Str("status")))
                     throw new UseCaseException(ErrorKind.Conflict, "ارسال فایل در این مرحله مجاز نیست.");
                 var latest = (await correctionRepository.Corrections(orderId)).LastOrDefault();
@@ -325,7 +341,7 @@ public sealed class OrderService(
                     "نسخهٔ اصلاحیه تغییر کرده است؛ اطلاعات سفارش را دوباره دریافت کنید.", code: "CORRECTION_VERSION_CONFLICT");
                 if (latest == null && order.Str("information_request") != "")
                     await corrections.RequireAvailable();
-                var file = await pdfs.Save(order.Str("id"), prepared, latest?.Id, written);
+                var file = await pdfs.Save(order.Str("id"), prepared, latest?.Id, written, requestId);
                 await correctionRepository.SetApprovedFile(orderId, null);
                 if (await adminOrders.UpdateOrder(order.Str("status"), order.GetValueOrDefault("final_price") == null ? null : order.Num("final_price"),
                     order.Str("admin_notes"), Input.Now(), orderId, order.Num("version")) != 1)
@@ -345,6 +361,6 @@ public sealed class OrderService(
             saved.Size,
             saved.RevisionId,
             saved.FileVersion
-        }, created: true);
+        }, created: !replay);
     }
 }

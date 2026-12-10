@@ -52,6 +52,8 @@ internal static class ServiceUploadChecks
         check(!PrivateDocumentFormat.IsValid(doc[..600],".doc"),"truncated Word container rejected");
         check(!PrivateDocumentFormat.IsValid(Zip(("folder/../unwanted.txt","sample")),".zip"),"invalid archive member rejected without extraction");
         check(!PrivateDocumentFormat.IsValid(Zip(("oversized.txt",new string('x',2*1024*1024))),".zip"),"archive expansion limit enforced");
+        check(PrivateDocumentFormat.MatchesDeclaration(".docx","application/zip") && PrivateDocumentFormat.IsValid(docx,".docx"),
+            "Word packages identified as ZIP by a browser retain their verified DOCX type");
         var policies=await owner.GetFromJsonAsync<JsonObject>("/api/orders/file-policies");
         check(policies?["booklet-printing"]?["minimumFiles"]?.GetValue<int>()==1 && policies["page-layout"]?["minimumFiles"]?.GetValue<int>()==2,"public intake contract reflects distinct service requirements");
         async Task<(int Status,JsonObject Body)> Send(string service,int expected,params (string Name,byte[] Data)[] files)
@@ -61,7 +63,8 @@ internal static class ServiceUploadChecks
                 spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}}),"payload");
             foreach(var file in files){
                 var bytes=new ByteArrayContent(file.Data);
-                bytes.Headers.ContentType=new(PrivateDocumentFormat.Types[Path.GetExtension(file.Name)]);
+                // Some clients identify valid OOXML attachments as a generic Office document.
+                bytes.Headers.ContentType=new(Path.GetExtension(file.Name)==".docx" ? "application/x-office-document" : PrivateDocumentFormat.Types[Path.GetExtension(file.Name)]);
                 form.Add(bytes,"file",file.Name);
             }
             using var response=await owner.PostAsync("/api/orders",form);
@@ -124,7 +127,9 @@ internal static class ServiceUploadChecks
         await Send("page-layout",400,("text.docx",docx));
         await Send("page-layout",201,("text.docx",docx),("cover.psd",psd));
         await Send("page-layout",201,("text.docx",docx),("cover.psd",psd),("materials.zip",zip));
-        await Send("book-printing",400,("wrong.psd",psd));await Send("book-printing",400,("wrong.zip",zip));
+        await Send("book-printing",201,("cover.psd",psd));
+        await Send("book-printing",201,("materials.zip",zip));
+        check(policies!["booklet-printing"]!["allowedExtensions"]!.AsArray().Any(ext=>ext!.ToString()==".zip") && !PrivateDocumentFormat.IsValid(pdf,".zip"),"booklet accepts a verified ZIP and rejects mislabeled PDF bytes");
         await Send("book-printing",400,("1.pdf",pdf),("2.pdf",pdf),("3.pdf",pdf),("4.pdf",pdf));
         }
         var tid=Guid.NewGuid().ToString();

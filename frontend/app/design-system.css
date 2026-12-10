@@ -234,3 +234,28 @@ main.admin-login h1 { font-size:24px; } body:has(main.admin-login) { background:
 .public-site .account-welcome .button-outline { color:white; border-color:#c0d2da; background:transparent; }
 .public-site .account-welcome .button-outline:hover { background:var(--ui-nav-active); }
 .conversation-list .unread-label { color:#114f68; }
+
+.support-inbox { margin-block: 1.5rem; min-inline-size: 0; }
+.support-heading,.conversation-link,.conversation-meta,.upload-progress { display:flex; align-items:center; gap:1rem; }
+.support-heading { justify-content:space-between; flex-wrap:wrap; }
+.conversation-list { list-style:none; margin:1rem 0; padding:0; display:grid; gap:.6rem; }
+.conversation-link { border:1px solid var(--line,#d5dedf); border-radius:.85rem; padding:1rem; background:var(--card,#fff); color:inherit; }
+.conversation-link:hover,.conversation-link:focus-visible { border-color:#287387; outline:2px solid #287387; outline-offset:1px; }
+.conversation-link[data-unread="true"] { border-inline-start:4px solid #287387; }
+.conversation-summary { min-inline-size:0; flex:1; overflow-wrap:anywhere; }
+.conversation-summary p { margin:.3rem 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.conversation-meta { flex-direction:column; align-items:flex-start; font-size:.8rem; gap:.35rem; }
+.support-dialog[data-slot="dialog-content"] { width:min(42rem,calc(100vw - 2rem)); background:white; max-block-size:90dvh; overflow-y:auto; overscroll-behavior:contain; }
+.support-dialog .ticket-composer { display:grid; gap:.8rem; min-inline-size:0; }
+.upload-progress { flex-wrap:wrap; font-size:.85rem; }
+@media(max-width:540px) {
+  .conversation-link { flex-wrap:wrap; gap:.45rem; }
+  .conversation-summary { flex-basis:100%; }
+  .conversation-meta { flex:1; flex-direction:row; flex-wrap:wrap; }
+  .support-dialog[data-slot="dialog-content"] { width:100%; max-width:100%; max-block-size:100dvh; padding:1rem; }
+}
+
+.ticket-thread-heading { align-items:flex-start; gap:.75rem; }
+.ticket-thread-heading h2,.ticket-bubble a { overflow-wrap:anywhere; }
+.customer-file-upload summary { padding-block:.7rem; font-weight:700; cursor:pointer; }
+.customer-file-upload[open] summary { margin-block-end:.6rem; }

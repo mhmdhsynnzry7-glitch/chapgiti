@@ -15,5 +15,8 @@ public interface IUploadContent
     {
         get;
     }
+    long? Length => null;
     Task<byte[]> Read(int maximumBytes);
+    async Task CopyTo(Stream destination, int maximumBytes) =>
+        await destination.WriteAsync(await Read(maximumBytes));
 }

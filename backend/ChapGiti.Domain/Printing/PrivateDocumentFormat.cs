@@ -8,7 +8,7 @@ namespace ChapGiti.Domain.Printing;
 
 public static class PrivateDocumentFormat
 {
-    public const int MaxBytes = 50 * 1024 * 1024;
+    public const int MaxBytes = 100 * 1024 * 1024;
     public const int MultipartLimit = 3 * MaxBytes + 1024 * 1024;
     public static readonly IReadOnlyDictionary<string,string> Types = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -23,7 +23,8 @@ public static class PrivateDocumentFormat
         var type = declaration?.Split(';')[0].Trim().ToLowerInvariant();
         return Types.TryGetValue(extension, out var expected) && (type == expected ||
             type is null or "" or "application/octet-stream" ||
-            extension == ".zip" && type == "application/x-zip-compressed" ||
+            extension is ".zip" or ".docx" && type is "application/zip" or "application/x-zip-compressed" ||
+            extension == ".jpg" && type == "image/jpg" ||
             extension == ".psd" && type is "application/photoshop" or "image/x-photoshop" or "application/x-photoshop");
     }
 

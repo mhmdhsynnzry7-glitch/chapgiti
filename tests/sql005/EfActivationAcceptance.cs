@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -364,6 +365,10 @@ internal static partial class EfActivationAcceptance
     internal static async Task Browser(IsolatedDatabase database, AcceptanceHost host, AcceptanceChecks checks, string? presenceOrder = null)
     {
         var presence = presenceOrder != null;
+        var lockDiagnostics = presence && Environment.GetEnvironmentVariable("CHAP_QA_LOCK_DIAGNOSTICS") == "true";
+        if (lockDiagnostics)
+            await database.Write("CREATE EVENT SESSION ChapGitiFixtureLocks ON SERVER ADD EVENT sqlserver.xml_deadlock_report ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS); ALTER EVENT SESSION ChapGitiFixtureLocks ON SERVER STATE=START;");
+
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start(); var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
         var origin = "http://127.0.0.1:" + port;
@@ -383,6 +388,23 @@ internal static partial class EfActivationAcceptance
         try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(4)); }
         catch { if (!process.HasExited) process.Kill(entireProcessTree: true); throw; }
         await File.WriteAllTextAsync(Path.Combine(Artifacts, presence ? "presence-browser.log" : "sql-browser.log"), await output + await error);
+        if (presence && process.ExitCode != 0)
+        {
+            // The ring buffer belongs to this synthetic LocalDB/QA instance. Report lock metadata only.
+            var diagnostic = await database.Read("""
+                SELECT TOP(1) TRY_CAST(TRY_CAST(t.target_data AS xml).query('(//event[@name="xml_deadlock_report"])[last()]') AS nvarchar(max)) report
+                FROM sys.dm_xe_session_targets t JOIN sys.dm_xe_sessions s ON s.address=t.event_session_address
+                WHERE s.name=@p0 AND t.target_name='ring_buffer'
+                """, lockDiagnostics ? "ChapGitiFixtureLocks" : "system_health");
+            if (diagnostic?["report"] is string xml && !string.IsNullOrWhiteSpace(xml))
+            {
+                var report = System.Xml.Linq.XElement.Parse(xml);
+                foreach(var resource in report.Descendants("resource-list").Elements())
+                    Console.WriteLine($"DEADLOCK_RESOURCE={resource.Name.LocalName} TABLE={resource.Attribute("objectname")?.Value} INDEX={resource.Attribute("indexname")?.Value} MODE={resource.Attribute("mode")?.Value}");
+            }
+        }
+        if (lockDiagnostics)
+            await database.Write("DROP EVENT SESSION ChapGitiFixtureLocks ON SERVER;");
         checks.Check(process.ExitCode == 0, presence ? "real Chrome devices, SignalR, SQL receipts and mock outbox pass the smart presence matrix" : "real SQL -> EF/API -> Next registration, order, revisions, initial ticket attachments, catalog and magazine succeed");
     }
 }

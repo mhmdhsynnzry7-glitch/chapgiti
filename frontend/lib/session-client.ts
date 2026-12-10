@@ -64,9 +64,9 @@ export function ensureSession(context: SessionContext = "customer"): Promise<boo
   return renewals[context]!;
 }
 
-export async function sessionFetch(url: string, options: RequestInit = {}): Promise<Response> {
+export async function sessionFetch(url: string, options: RequestInit = {}, transport: typeof fetch = fetch): Promise<Response> {
   async function request() {
-    try {return await fetch(url, options);}
+    try {return await transport(url, options);}
     catch (error) {
       if (options.signal?.aborted) throw error;
       throw new Error("ارتباط با سرور برقرار نشد. دوباره تلاش کنید.");

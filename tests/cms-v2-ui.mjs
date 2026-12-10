@@ -39,7 +39,7 @@ export async function paginationChecks({page,base,check,control}) {
   await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(2);
   await page.getByLabel('جست‌وجوی نام یا موبایل',{exact:true}).fill('09000000826');await page.getByRole('button',{name:'جست‌وجو',exact:true}).click();await waitPage(1);
   check(await page.locator('.admin-content table tbody tr').count()===1&&await pager().getByRole('button',{name:'صفحه بعد',exact:true}).isDisabled(),'customer search resets pagination and shows only the matching customer');
-  await walk({url:'/tickets',api:'tickets',selector:'table a[href^="/tickets/"]',field:'id' ,attribute:'href'});
+  await walk({url:'/tickets',api:'tickets',selector:'.conversation-list a[href^="/tickets/"]',field:'id' ,attribute:'href'});
   await walk({url:'/admin/tickets',api:'admin/tickets',selector:'table a[href^="/admin/tickets/"]',field:'id' ,attribute:'href'});
   await pager().getByRole('button',{name:'صفحه بعد',exact:true}).click();await waitPage(2);
   await page.getByRole('combobox',{name:/^وضعیت گفتگو/}).selectOption('closed');await waitPage(1);

@@ -82,6 +82,14 @@ export async function presenceBrowser({ chromium, api, base, check }) {
       await p.goto(base + "/" + target); await p.locator(".ticket-messages").waitFor();
       await p.locator(".ticket-messages").scrollIntoViewIfNeeded();
     };
+    async function resumeAccount() {
+      await c.bringToFront();
+      // Closing a native window/tab can leave focus on browser chrome on Windows.
+      // Give focus back through an actual user click, then verify both DOM signals and the hub state.
+      await c.getByRole("heading", {level:1}).first().click();
+      await until(() => c.evaluate(() => document.visibilityState === "visible" && document.hasFocus()), Boolean, "account tab has native focus");
+      await status("customer", "Elsewhere");
+    }
     const hide = async d => {
       const tab = await d.context.newPage(); await tab.bringToFront();
       await until(() => d.page.evaluate(() => [document.visibilityState, document.hasFocus()]),
@@ -137,22 +145,25 @@ export async function presenceBrowser({ chromium, api, base, check }) {
     await status("customer", "Inactive");
     const blurred = await send(a);
     check((await probe(blurred, true)).jobs.sent === 2, "visible but unfocused native window does not suppress offline delivery");
-    await otherWindow.close(); await c.bringToFront(); await status("customer", "Elsewhere");
+    await otherWindow.close(); await resumeAccount();
     const hidden = await hide(primary); await status("customer", "Offline");
     const offline = await send(a);
     p = await probe(offline, true);
     check(p.jobs.sent === 2 && p.jobs.sms === 0, "a genuinely hidden Chrome tab receives mock Pushfa on both verified devices and no support SMS");
 
-    const concurrent = await Promise.all([send(a), send(a), send(a)]);
-    const jobs = await Promise.all(concurrent.map(id => probe(id)));
-    assert.equal(jobs.filter(x => x.jobs.pending === 2).length, 1);
-    const last = concurrent[jobs.findIndex(x => x.jobs.pending === 2)];
-    const combined = await probe(last, true);
-    check(jobs.reduce((sum, x) => sum + x.jobs.coalesced, 0) === 4 && combined.jobs.sent === 2 && combined.sends === p.sends + 2,
-      "concurrent persisted replies coalesce to exactly one external push per enrolled device");
+    for(let round=0; round<4; round++) {
+      const sentBefore=(await probe()).sends;
+      const concurrent = await Promise.all([send(a), send(a), send(a)]);
+      const jobs = await Promise.all(concurrent.map(id => probe(id)));
+      assert.equal(jobs.filter(x => x.jobs.pending === 2).length, 1);
+      const last = concurrent[jobs.findIndex(x => x.jobs.pending === 2)];
+      const combined = await probe(last, true);
+      check(jobs.reduce((sum, x) => sum + x.jobs.coalesced, 0) === 4 && combined.jobs.sent === 2 && combined.sends === sentBefore + 2,
+        "concurrent persisted replies coalesce to exactly one external push per enrolled device");
+    }
 
     const pending = await send(a);
-    await hidden.close(); await c.bringToFront(); await status("customer", "Elsewhere");
+    await hidden.close(); await resumeAccount();
     p = await probe(pending, true);
     check(p.jobs.active === 2 && p.jobs.sent === 0, "worker rechecks arrival on another page before dispatching an offline-enqueued message");
 

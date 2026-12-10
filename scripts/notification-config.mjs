@@ -6,7 +6,8 @@ const templates = ["NEW_ORDER", "QUOTE", "CORRECTION", "FINAL_TERMS", "CUSTOMER_
 
 // Effective main Development policy. The separate acceptance profile supplies its own scope.
 export const developmentDelivery = Object.freeze({NOTIFICATIONS_PROVIDER_MODE:"Mock",
-  NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"false",NOTIFICATIONS_ALLOW_LIVE_TESTS:"false",Sms__Enabled:"false",Otp__Enabled:"false"});
+  NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"false",NOTIFICATIONS_ALLOW_LIVE_TESTS:"false",SMS_ENABLED:"false",OTP_ENABLED:"false",
+  Sms__Enabled:"false",Otp__Enabled:"false"});
 
 export function verifyNotificationConfig(root, env, { development = false } = {}) {
   const mode = (env.NOTIFICATIONS_PROVIDER_MODE ?? "Disabled").toLowerCase();

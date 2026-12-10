@@ -63,9 +63,9 @@ internal static class OrderCorrectionScenarios
         await Req(customer,"POST","orders",CreateBody(),400,"ORDER_FILE_COUNT");
         await Req(customer,"POST","orders",new{idempotencyKey=Guid.NewGuid().ToString(),title="Forged file flag",service="book-printing",spec,termsAccepted=true,hasFile=true,requiresPdf=false,fileId=Guid.NewGuid().ToString()},400,"ORDER_FILE_COUNT");
         await Req(customer,"POST","orders",Multipart(CreateBody(),Encoding.ASCII.GetBytes("%PDF-fake")),400,"ORDER_FILE_TYPE_INVALID");
-        await Req(customer,"POST","orders",Multipart(CreateBody(),type:"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
+        await Req(customer,"POST","orders",Multipart(CreateBody(),Encoding.UTF8.GetBytes("not a document"),type:"text/plain"),400,"ORDER_FILE_TYPE_INVALID");
         check(data.Orders.Count==count&&data.Files.Count==0&&data.Assets.Count==0,"invalid/missing original PDFs never create partial orders or private files");
-        var body=CreateBody();var id=(await Req(customer,"POST","orders",Multipart(body),201))["id"]!.ToString();
+        var body=CreateBody();var id=(await Req(customer,"POST","orders",Multipart(body,type:"text/plain"),201))["id"]!.ToString();
         await Req(customer,"POST","orders",Multipart(body));
         await Req(customer,"POST","orders",Multipart(body,WorkflowTestData.Pdf("different document")),409);
         var original=data.Files.Values.Single(f=>f.Str("order_id")==id);var originalId=original.Str("id");

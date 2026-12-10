@@ -24,5 +24,6 @@ public sealed class TicketsController(TicketService tickets) : ApiControllerBase
     [HttpPost("tickets/{id:guid}/messages/attachments"), RequestSizeLimit(ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit)]
     public async Task<IResult> Attach(string id) => Respond(await TicketForm.Submit(Request, tickets, id, false));
     [HttpGet("tickets/{id:guid}/attachments/{fileId:guid}")]
+    [HttpHead("tickets/{id:guid}/attachments/{fileId:guid}")]
     public async Task<IResult> Download(string id, string fileId) => Respond(await tickets.Download(id, fileId, false));
 }

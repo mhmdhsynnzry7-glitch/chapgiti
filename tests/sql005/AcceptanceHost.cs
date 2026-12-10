@@ -79,6 +79,12 @@ internal sealed class AcceptanceHost(WebApplication app) : IAsyncDisposable
             public IDisposable? BeginScope<TState>(TState state) where TState:notnull=>null;
             public bool IsEnabled(LogLevel level)=>level>=LogLevel.Error;
             public void Log<TState>(LogLevel level,EventId id,TState state,Exception? error,Func<TState,Exception?,string> formatter) {
+                if (level >= LogLevel.Error && state is IEnumerable<KeyValuePair<string, object?>> fields)
+                {
+                    var values = fields.ToDictionary(pair => pair.Key, pair => pair.Value);
+                    if (values.TryGetValue("ExceptionType", out var type))
+                        Console.WriteLine($"TEST_API_FAILURE={type} SQL_NUMBER={values.GetValueOrDefault("SqlNumber")} REQUEST_ID={values.GetValueOrDefault("RequestId")}");
+                }
                 if(level>=LogLevel.Error&&error!=null)Console.WriteLine("TEST_API_EXCEPTION="+error.GetType().Name+(error is Microsoft.Data.SqlClient.SqlException sql?" SQL_NUMBER="+sql.Number:""));
                 if(error is Microsoft.Data.SqlClient.SqlException { Number:1205 })
                 {

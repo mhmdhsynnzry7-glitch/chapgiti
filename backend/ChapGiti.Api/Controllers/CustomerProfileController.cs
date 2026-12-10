@@ -18,5 +18,6 @@ public sealed class CustomerProfileController(AccountService accounts, OrderServ
     [HttpGet("orders/{id:guid}")]
     public async Task<IResult> Order(string id) => Respond(await orders.CustomerOrder(id));
     [HttpGet("files/{id:guid}")]
+    [HttpHead("files/{id:guid}")]
     public async Task<IResult> File(string id)=>Respond(await orders.Download(id));
 }

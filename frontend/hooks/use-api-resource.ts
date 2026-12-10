@@ -20,7 +20,7 @@ export function useApiResource<T>(path: string, revalidateOnFocus = false, initi
       .then(data => { if (!controller.signal.aborted) setResource({ path, revision, data, error: "" }); })
       .catch(cause => {
         if (!controller.signal.aborted)
-          setResource({ path, revision, data: null, error: cause instanceof Error ? cause.message : "دریافت انجام نشد." });
+          setResource(previous => ({ path, revision, data: previous?.data ?? null, error: cause instanceof Error ? cause.message : "دریافت انجام نشد." }));
       });
     return () => controller.abort();
   }, [path, revision, enabled, externalRevision]);
@@ -36,7 +36,8 @@ export function useApiResource<T>(path: string, revalidateOnFocus = false, initi
   }, [revalidateOnFocus]);
   const current = resource?.path === path && resource.revision === revision;
   return {
-    data: current ? resource.data : null,
+    data: current && !resource.error ? resource.data : null,
+    lastSuccessfulData: resource?.data ?? null,
     error: current ? resource.error : "",
     loading: !current,
     reload: () => setRevision(value => value + 1),

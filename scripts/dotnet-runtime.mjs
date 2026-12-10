@@ -33,7 +33,7 @@ export function environment(development=false){
 }
 export function frontendEnvironment(env){
   const webEnv = {...env};
-  for (const key of Object.keys(webEnv)) if (/^(SQLSERVER_|ConnectionStrings__|Storage__|Sms__|Otp__|OTP_|MELIPAYAMAK_|PUSHFA_|NOTIFICATIONS_|CHAP_UAT_|DATA_DIR$)/i.test(key)) delete webEnv[key];
+  for (const key of Object.keys(webEnv)) if (/^(SQLSERVER_|ConnectionStrings__|Storage__|Sms__|SMS_ENABLED$|Otp__|OTP_|MELIPAYAMAK_|PUSHFA_|NOTIFICATIONS_|CHAP_UAT_|DATA_DIR$)/i.test(key)) delete webEnv[key];
   return webEnv;
 }
 export function command(development=false){

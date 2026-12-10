@@ -130,7 +130,7 @@ export async function orderRevisionChecks({page:admin,base,check,control}) {
     await admin.setViewportSize({width:1440,height:1000});await until(()=>admin.locator('.admin-nav [data-badge="orders"] bdi').textContent().then(t=>t==="۹۹+"),"badge count caps at 99+");
     check(await admin.locator('.notification-bell .notification-badge').textContent()==="۹۹+","large menu and notification badges display direction-safe 99+");
     await admin.unroute("**/api/admin/notifications/unread-count",capped);await admin.reload();
-    await customer.goto(base+"/tickets");await customer.locator("#new-ticket").waitFor();
+    await customer.goto(base+"/tickets");await customer.getByRole("button",{name:"درج تیکت جدید"}).waitFor();
     const general=await api(customer,"POST","tickets",{idempotencyKey:crypto.randomUUID(),subject:"پشتیبانی عمومی آزمایشی",message:"این پیام برای بررسی کارکرد پشتیبانی است."},201);
     await api(admin,"POST","admin/tickets/"+general.id+"/messages",{idempotencyKey:crypto.randomUUID(),message:"پاسخ آزمایشی چاپخانه"},201);
     await customer.goto(base+"/tickets/"+general.id);

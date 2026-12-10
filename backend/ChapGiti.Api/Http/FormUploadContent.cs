@@ -7,7 +7,13 @@ internal sealed class FormUploadContent(IFormFile file,CancellationToken cancell
 {
     public string? ContentType=>file.ContentType;
     public string? EncodedFileName=>Uri.EscapeDataString(file.FileName);
+    public long? Length => file.Length;
     public string OrderCode=>"";
+    public async Task CopyTo(Stream destination, int maximumBytes)
+    {
+        if (file.Length <= 0 || file.Length > maximumBytes) throw new UseCaseException(ErrorKind.TooLarge,"حجم فایل خارج از محدوده مجاز است.");
+        await file.CopyToAsync(destination, cancellation);
+    }
     public async Task<byte[]> Read(int maximumBytes)
     {
         if(file.Length <= 0 || file.Length > maximumBytes) throw new UseCaseException(ErrorKind.TooLarge,"حجم فایل خارج از محدوده مجاز است.");

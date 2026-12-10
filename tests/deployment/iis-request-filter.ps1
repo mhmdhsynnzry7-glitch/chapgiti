@@ -8,7 +8,7 @@ if (!(Test-Path -LiteralPath $exe)) { throw 'IIS Express is required for the iso
 [xml]$template=Get-Content (Join-Path $root 'deploy/iis/web.config') -Raw
 $limit=[long]$template.configuration.'system.webServer'.security.requestFiltering.requestLimits.maxAllowedContentLength
 $httpTemplate=Get-Content (Join-Path $root 'deploy/iis/switch-http.ps1') -Raw
-if($limit -ne 158334976 -or $httpTemplate -notmatch ('maxAllowedContentLength="'+$limit+'"')) { throw 'HTTP/HTTPS site limits differ from the approved multipart envelope.' }
+if($limit -ne 315621376 -or $httpTemplate -notmatch ('maxAllowedContentLength="'+$limit+'"')) { throw 'HTTP/HTTPS site limits differ from the approved multipart envelope.' }
 $dir=Join-Path $root ('.qa/iis-filter-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -Path $dir -ItemType Directory
 $site=New-Item -Path (Join-Path $dir 'site') -ItemType Directory
@@ -92,9 +92,9 @@ try {
         } finally {$content.Dispose()}
     }
     $form=[Net.Http.MultipartFormDataContent]::new()
-    foreach($number in 1..3){$form.Add([SyntheticBody]::new(52428800),'files',("test-$number.pdf"))}
+    foreach($number in 1..3){$form.Add([SyntheticBody]::new(104857600),'files',("test-$number.pdf"))}
     $multipartLength=$form.Headers.ContentLength
-    if($multipartLength -le (3*52428800) -or $multipartLength -gt $limit){throw 'Unexpected multipart length.'}
+    if($multipartLength -le (3*104857600) -or $multipartLength -gt $limit){throw 'Unexpected multipart length.'}
     Confirm-Body $form $multipartLength
     Confirm-Body ([SyntheticBody]::new($limit)) $limit
     # A real request declares limit+1 with Expect: 100-continue. IIS can reject it before receiving its body.

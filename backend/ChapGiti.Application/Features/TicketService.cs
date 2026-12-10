@@ -99,7 +99,7 @@ public sealed class TicketService(
 
     public async Task<UseCaseResult> Read(string id, JsonObject body, bool admin)
     {
-        var ticket = await FindTicket(id, admin);
+        await FindTicket(id, admin);
         await RequireMessaging();
         var actor = admin ? "customer" : "admin";
         string[]? ids = null;
@@ -113,6 +113,7 @@ public sealed class TicketService(
         var through = ids == null ? Input.Id(body, "throughId") : ids[^1];
         await unitOfWork.Transaction(async () =>
         {
+            var ticket = await FindTicket(id, admin, true);
             var changed = ids == null ? await repository.MarkMessagesRead(id, actor, through) : await repository.MarkVisibleMessagesRead(id, actor, ids);
             if (changed == 0) return false;
             var identities = admin ? await recipients.AdministratorRecipients() : [ticket.Str("customer_id")];
@@ -170,7 +171,7 @@ public sealed class TicketService(
         await FindTicket(id, admin);
         var file = (await repository.TicketFiles(id, fileId: fileId)).SingleOrDefault()
             ?? throw new UseCaseException(ErrorKind.NotFound, "پیوست پیدا نشد.");
-        return UseCaseResult.File(await storage.ReadTicketFile(file.Id), file.Mime, file.Name, sandbox:true);
+        return UseCaseResult.File(await storage.OpenTicketFile(file.Id), file.Mime, file.Name, sandbox:true);
     }
 
     public async Task AuthorizeReply(string id, bool admin) => await FindTicket(id, admin);
@@ -239,7 +240,7 @@ public sealed class TicketService(
         {
             var file = files[position];
             var fileId = Input.NewId();
-            await storage.WriteTicketFile(fileId, await file.Source.Read(filePolicy.MaxBytes));
+            await storage.WriteTicketUpload(fileId, file.Source, file.Size);
             written.Add(fileId);
             await repository.AddFile(new(fileId, messageId, file.Name, file.Mime, file.Size, position, file.Digest));
         }

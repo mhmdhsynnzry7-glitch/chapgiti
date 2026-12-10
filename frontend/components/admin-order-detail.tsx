@@ -1,4 +1,5 @@
 "use client";
+import PrivateDownloadLink from "./private-download-link";
 import OrderDetailTabs from "./order-detail-tabs";
 import PrintingIdentifier from "@/components/printing-identifier";
 import {displayDigits} from "@/lib/persian-digits";
@@ -118,7 +119,7 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
     </section>
         </>,
         "order-files": <>
-      <h3>فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><a download aria-label={"دانلود " + file.name} href={"/api/admin/files/" + file.id}><bdi dir="auto">{file.name}</bdi></a>{" · "}<span>{file.name.split(".").pop()?.toUpperCase()} · {(file.created_at || file.createdAt) && date((file.created_at || file.createdAt)!)}</span>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} کیلوبایت</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
+      <h3>فایل‌های سفارش</h3>{data.files.length ? <ul className="order-files">{data.files.map(file => <li key={file.id}><PrivateDownloadLink download aria-label={"دانلود " + file.name} href={"/api/admin/files/" + file.id}><bdi dir="auto">{file.name}</bdi></PrivateDownloadLink>{" · "}<span>{file.name.split(".").pop()?.toUpperCase()} · {(file.created_at || file.createdAt) && date((file.created_at || file.createdAt)!)}</span>{file.fileVersion&&<span> · نسخهٔ {file.fileVersion.toLocaleString("fa-IR")}</span>}{order.approved_file_id===file.id&&<strong> · فایل تأییدشدهٔ چاپ</strong>} · <bdi>{money(Math.ceil(file.size / 1024))} کیلوبایت</bdi></li>)}</ul> : <p>فایلی ارسال نشده است.</p>}
         </>,
         "order-history": <>
       <h3>تاریخچهٔ سفارش</h3><ol className="timeline">{data.events.map(event => <li key={event.id}><strong>{statuses[event.status]}</strong><p>{event.note}</p><small>{time(event.created_at)} · {eventAuthor(event.actor, order.customer?.trim() || displayDigits(order.phone))}</small></li>)}</ol>{!data.events.length && <p>رویدادی ثبت نشده است.</p>}

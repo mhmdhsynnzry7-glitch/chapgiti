@@ -22,5 +22,6 @@ public sealed class AdminTicketsController(TicketService tickets) : ApiControlle
     [HttpPost("{id:guid}/messages/attachments"), RequestSizeLimit(ChapGiti.Domain.Printing.PrivateDocumentFormat.MultipartLimit)]
     public async Task<IResult> Attach(string id) => Respond(await TicketForm.Submit(Request, tickets, id, true, Administrator));
     [HttpGet("{id:guid}/attachments/{fileId:guid}")]
+    [HttpHead("{id:guid}/attachments/{fileId:guid}")]
     public async Task<IResult> Download(string id, string fileId) => Respond(await tickets.Download(id, fileId, true));
 }

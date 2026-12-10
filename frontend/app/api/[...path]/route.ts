@@ -23,7 +23,7 @@ async function proxy(request:Request){
     return Response.json({error:"ارتباط با سرویس برقرار نشد. دوباره تلاش کنید.",code:"UPSTREAM_UNAVAILABLE",requestId},{status:502,headers:{"Cache-Control":"no-store","X-Request-Id":requestId}});
   }
 }
-export {proxy as GET,proxy as POST,proxy as PUT,proxy as PATCH};
+export {proxy as GET,proxy as HEAD,proxy as POST,proxy as PUT,proxy as PATCH};
 // Forward only the DELETE routes exposed by the backend.
 export async function DELETE(request: Request) {
   const path = new URL(request.url).pathname;

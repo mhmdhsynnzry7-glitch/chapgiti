@@ -25,6 +25,7 @@ public sealed class AdminOrdersController(AdminOrderService orders) : ApiControl
     [HttpPatch("orders/{id:guid}")]
     public async Task<IResult> Update(string id, JsonObject body) => Respond(await orders.Update(id, body, Administrator));
     [HttpGet("files/{id:guid}")]
+    [HttpHead("files/{id:guid}")]
     public async Task<IResult> Download(string id) => Respond(await orders.Download(id));
     [HttpGet("orders/printing-report.pdf")]
     public async Task<IResult> Export(CancellationToken cancellation) => Respond(await orders.Export(cancellation));

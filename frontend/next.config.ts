@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Add the PWA launcher size to the existing Next.js thumbnail widths.
   images: { imageSizes: [32, 48, 64, 96, 128, 192, 256, 384] },
-  experimental: { proxyClientMaxBodySize: 158334976 },
+  experimental: { proxyClientMaxBodySize: 315621376 },
   async redirects() {
     return [{ source: "/favicon.svg", destination: "/favicon.ico", permanent: true }];
   },

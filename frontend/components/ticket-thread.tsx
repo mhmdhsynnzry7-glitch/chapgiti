@@ -1,4 +1,5 @@
 "use client";
+import PrivateDownloadLink from "./private-download-link";
 import { displayDigits } from "@/lib/persian-digits";
 
 import { responseData } from "@/lib/api-error";
@@ -19,6 +20,8 @@ import type { TicketThreadResult } from "@/lib/api-contracts";
 import { ticketStatuses } from "@/lib/tickets";
 import { connectRealtime } from "@/lib/realtime-client";
 import { uniqueById } from "@/lib/realtime-connection";
+import { uploadFileRequest } from "@/lib/upload-client";
+import { UploadProgress } from "./upload-progress";
 import TicketAttachments from "./ticket-attachments";
 import { observeVisibleMessages } from "@/lib/ticket-read-receipts";
 import { defaultTicketLimits, ticketTime } from "@/lib/tickets";
@@ -37,6 +40,7 @@ export default function TicketThread({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [requestKey, setRequestKey] = useState("");
+  const [progress,setProgress] = useState<number | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const limits = data.attachmentLimits ?? defaultTicketLimits;
   const sending = useRef(false);
@@ -130,7 +134,7 @@ export default function TicketThread({
         const form = new FormData();
         form.set("message",message); form.set("idempotencyKey",idempotencyKey);
         for (const file of files) form.append("files",file);
-        await request("/messages/attachments",{method:"POST",body:form});
+        await uploadFileRequest("/api/"+path+"/messages/attachments", form, setProgress);
       } else {
         await request("/messages",{method:"POST",body:JSON.stringify({message,idempotencyKey})});
       }
@@ -201,7 +205,7 @@ export default function TicketThread({
         </p>
       )}
       {!!data.orderFiles?.length && <details className="support-order-files"><summary>مشاهدهٔ فایل‌های سفارش مرتبط ({data.orderFiles.length.toLocaleString("fa-IR")})</summary>
-        <ul>{data.orderFiles.map(file=><li key={file.id}><a href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id} download><bdi dir="auto">{file.name}</bdi></a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت {(file.created_at || file.createdAt) && <> · {ticketTime((file.created_at || file.createdAt)!)}</>}</li>)}</ul>
+        <ul>{data.orderFiles.map(file=><li key={file.id}><PrivateDownloadLink href={(admin ? "/api/admin/files/" : "/api/customer/files/")+file.id} download><bdi dir="auto">{file.name}</bdi></PrivateDownloadLink> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت {(file.created_at || file.createdAt) && <> · {ticketTime((file.created_at || file.createdAt)!)}</>}</li>)}</ul>
       </details>}
       <div className="ticket-messages" ref={transcript} tabIndex={0} role="region" aria-label="پیام‌های گفتگو" onScroll={event => {
         const node = event.currentTarget;
@@ -230,7 +234,7 @@ export default function TicketThread({
             </div>
             {item.message && <p>{item.message}</p>}
             {!!item.attachments?.length && <ul>{item.attachments.map(file=><li key={file.id}>
-              <a href={"/api/"+path+"/attachments/"+file.id} download><bdi dir="auto">{file.name}</bdi></a> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت · {ticketTime(file.created_at || item.created_at)}
+              <PrivateDownloadLink href={"/api/"+path+"/attachments/"+file.id} download><bdi dir="auto">{file.name}</bdi></PrivateDownloadLink> · {file.name.split(".").pop()?.toUpperCase()} · {Math.ceil(file.size/1024).toLocaleString("fa-IR")} کیلوبایت · {ticketTime(file.created_at || item.created_at)}
             </li>)}</ul>}
           </article>
         ))}
@@ -238,6 +242,7 @@ export default function TicketThread({
       {!data.messages.length && (
         <p className="ticket-empty">هنوز پیامی برای نمایش وجود ندارد.</p>
       )}
+      {busy && files.length > 0 && <UploadProgress value={progress}/>}
       {error && (
         <p className="error-message" role="alert">
           {error}
@@ -261,7 +266,7 @@ export default function TicketThread({
               }}
             />
           </label>
-          <TicketAttachments label="افزودن پیوست" files={files} limits={limits} disabled={busy}
+          <TicketAttachments label="افزودن پیوست" files={files} limits={limits} disabled={busy} progress={progress}
             onChange={next => { setFiles(next); setRequestKey(""); setError(""); }} />
           <button className="button" disabled={busy} aria-busy={busy}>
             <Send size={17} />

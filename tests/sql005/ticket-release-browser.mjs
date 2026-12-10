@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { open, unlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pdfFixture } from "../pdf-fixture.mjs";
 import { checkSignedInName, checkQuoteSummary } from "../customer-estimate-ui.mjs";
@@ -36,6 +37,7 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     const kind=orderId?"linked":"general", title=orderId?"پیگیری سفارش آزمایشی":"درخواست پشتیبانی آزمایشی";
     const pdf=pdfFixture("ticket "+kind), pdfName=kind+".pdf";
     await customer.goto(base+"/tickets"+(orderId?"?order="+orderId:""));
+    if (!orderId) await customer.getByRole("button",{name:"درج تیکت جدید"}).click();
     const form=customer.locator("#new-ticket");await form.getByLabel("موضوع تیکت").fill(title);
     await form.getByLabel("متن درخواست").fill("متن درخواست آزمایشی برای بررسی فایل‌های پیام اول");
     const input=form.getByLabel("پیوست فایل (اختیاری)",{exact:true});
@@ -43,14 +45,15 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     if (!orderId) {
       const oversized=path.join(artifacts,"oversize-synthetic.png");
       const large=await open(oversized,"wx");
-      try {await large.truncate(50*1024*1024+1);} finally {await large.close();}
+      try {await large.truncate(100*1024*1024+1);} finally {await large.close();}
       try {for (const [files, problem] of [
         [[upload("wrong.txt", png, "text/plain")], "فرمت فایل"],
-        [Array.from({length:4}, (_, i) => upload(i+".png",png,"image/png")), "تعداد پیوست"],
-        [oversized, "حجم پیوست"],
+        [Array.from({length:4}, (_, i) => upload(i+".png",png,"image/png")), "حداکثر ۳ فایل"],
+        [oversized, "حداکثر حجم مجاز"],
       ]) {
         await input.setInputFiles(files);
         assert((await form.getByRole("alert").innerText()).includes(problem));
+        if (typeof files[0]==="string") await form.getByRole("alert").screenshot({path:artifacts+"/size-error.png"});
         assert.equal(await form.locator(".ticket-file-list li").count(),0);
       }} finally {await unlink(oversized);}
     }
@@ -59,12 +62,12 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     try {await form.locator(".ticket-drop").dispatchEvent("drop",{dataTransfer:transfer});}finally{await transfer.dispose();}
     await form.getByRole("button",{name:"حذف نمونه.png"}).click();
     await input.setInputFiles(upload("نمونه.png",png,"image/png"));
-    for(const width of [390,768,1024,1440]){
+    for(const width of [320,390,768,1024,1440]){
       await customer.setViewportSize({width,height:900});
       assert(await customer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       if(!orderId)await form.screenshot({path:artifacts+"/ticket-create-"+width+".png",animations:"disabled"});
     }
-    const submit=form.getByRole("button",{name:"ارسال تیکت",exact:true});
+    const submit=form.getByRole("button",{name:"ثبت و ارسال تیکت",exact:true});
     const endpoint=base+"/api/tickets/attachments";
     let committedId;
     if(!orderId){
@@ -98,7 +101,31 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     await admin.goto(base+"/admin/tickets/"+id);await admin.locator(".ticket-bubble").first().waitFor();
     for(const [file,bytes] of [[pdfName,pdf],["نمونه.png",png]]){
       const href=await admin.getByRole("link",{name:file,exact:true}).getAttribute("href");
-      assert((await (await admin.request.get(base+href)).body()).equals(bytes));
+      const access=await admin.request.head(base+href);
+      assert.equal(access.status(),200);
+      assert.match(access.headers()["content-disposition"],/^attachment/i);
+      const link=admin.getByRole("link",{name:file,exact:true});
+      if(!orderId && file===pdfName){
+        await admin.route(base+href,route=>route.fulfill({status:404}),{times:1});
+        await link.click();
+        await admin.getByRole("alert").filter({hasText:"فایل موردنظر در حال حاضر در دسترس نیست"}).waitFor();
+        check(true,"private download reports an unavailable stored file in Persian without leaving the thread");
+      }
+      const downloadEvent=admin.waitForEvent("download");
+      await link.click();
+      const native=await downloadEvent;
+      assert.equal(native.suggestedFilename(),file);
+      const nativeStream=await native.createReadStream(), digest=createHash("sha256");
+      for await (const chunk of nativeStream) digest.update(chunk);
+      assert.equal(digest.digest("hex"),createHash("sha256").update(bytes).digest("hex"));
+      const downloaded = await admin.request.get(base+href);
+      assert.equal(downloaded.status(),200);
+      assert.match(downloaded.headers()["content-disposition"],/^attachment/i);
+      const hash = data => createHash("sha256").update(data).digest("hex");
+      const expected = hash(bytes), actual = hash(await downloaded.body());
+      assert.equal(actual,expected);
+      await writeFile(path.join(artifacts,kind+"-"+path.extname(file).slice(1)+"-download.json"),JSON.stringify({status:200,expected,actual}));
+
     }
     const fileId=initial.messages[0].attachments[0].id;
     assert.equal((await guest.request.get(base+"/api/"+cr+"/attachments/"+fileId)).status(),401);
@@ -194,8 +221,15 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
     await customer.goto(base+"/account/orders/"+id);const reply=customer.locator(".customer-correction-form:visible");
     await reply.getByLabel("توضیح اصلاحات انجام‌شده",{exact:true}).fill("جایگزینی PDF پس از اصلاح حاشیه‌ها");
     assert(await reply.getByRole("button",{name:"ارسال برای بازبینی چاپخانه",exact:true}).isDisabled());
-    const fixed=pdfFixture("new corrected version");await reply.getByLabel("فایل PDF اصلاح‌شده").setInputFiles(upload("release-corrected.pdf",fixed,"application/pdf"));
+    const fixed=pdfFixture("new corrected version");const uploadRequest=customer.waitForRequest(r=>r.method()==="POST" && r.url().includes("/files?revisionId="));
+    await reply.getByLabel("فایل PDF اصلاح‌شده").setInputFiles(upload("release-corrected.pdf",fixed,"application/pdf"));
     await reply.getByText(/PDF این اصلاحیه بارگذاری شد/).waitFor();
+    const sentUpload=await uploadRequest;
+    const uploadHeaders={"Content-Type":"application/pdf","x-order-code":sentUpload.headers()["x-order-code"],"x-file-name":sentUpload.headers()["x-file-name"],Origin:base};
+    const repeated=await customer.request.post(sentUpload.url(),{headers:uploadHeaders,data:fixed});
+    assert.equal(repeated.status(),200);
+    const changed=await customer.request.post(sentUpload.url(),{headers:uploadHeaders,data:pdfFixture("different bytes")});
+    assert.equal(changed.status(),409);
     await reply.getByRole("button",{name:"ارسال برای بازبینی چاپخانه",exact:true}).click();await reply.waitFor({state:"hidden"});
     await admin.reload();await admin.locator(".correction-review-form:visible").waitFor();
     const panel=admin.locator(".admin-quote-panel:visible");

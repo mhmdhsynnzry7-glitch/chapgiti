@@ -7,6 +7,7 @@ public sealed class HttpUploadContent(HttpRequest request) : IUploadContent
 {
     public string? ContentType => request.ContentType;
     public string? EncodedFileName => request.Headers["x-file-name"].FirstOrDefault();
+    public long? Length => request.ContentLength;
     public string OrderCode => request.Headers["x-order-code"].ToString();
     public Task<byte[]> Read(int maximumBytes) => ReadBody(request, maximumBytes);
 
