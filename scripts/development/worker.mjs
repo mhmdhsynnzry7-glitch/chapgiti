@@ -1,4 +1,6 @@
-import { developmentDelivery } from "../notification-config.mjs";
+import { developmentDelivery, localPushWorkerMatches, verifyNotificationConfig, wantsLocalLive } from "../notification-config.mjs";
+import { localAcceptanceTls } from "../notification-acceptance-tls.mjs";
+import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
@@ -41,9 +43,28 @@ function watch(child,role){
 try {
   await record("worker",process.pid);
   if(stopping)process.exit(0);
-  const env=environment(true);
-  // Real provider acceptance has a separate catalog, listener pair and recipient allowlist.
-  Object.assign(env,developmentDelivery);
+  const env=developmentDelivery(environment(true));
+  verifyNotificationConfig(root, env, { development: true });
+  const site = new URL(env.Site__Url);
+  if (!["127.0.0.1", "localhost"].includes(site.hostname) || site.port !== "3000" || site.pathname !== "/" ||
+      !["http:", "https:"].includes(site.protocol) || site.username || site.password || site.search || site.hash)
+    throw new Error("[DEV_SITE_CONFIG] Use the loopback frontend origin on port 3000.");
+  let tls;
+  env.Notifications__LocalPushWorkerReady = "false";
+  if (site.protocol === "https:" || wantsLocalLive(env) && localPushWorkerMatches(root, env)) {
+    try {
+      tls = localAcceptanceTls(path.join(tmpdir(), "chapgiti-dev-tls-" + id));
+      const host = site.hostname === "127.0.0.1" && tls.coversLoopbackIp ? "127.0.0.1" : "localhost";
+      env.Site__Url = env.SITE_URL = "https://" + host + ":3000";
+      env.Notifications__LocalPushWorkerReady = String(localPushWorkerMatches(root, env));
+    } catch (error) {
+      if (site.protocol === "https:") throw error;
+      console.warn("[DEV_PUSH_HTTPS] " + error.message);
+    }
+  } else if (wantsLocalLive(env) && env.PUSHFA_API_PUBLIC_KEY) {
+    console.warn("[DEV_PUSH_WORKER] Install the official Pushfa worker matching the configured service.");
+  }
+  env.Site__TrustProxy = "false";
   if(env.DOTNET_API_URL!=="http://127.0.0.1:5100" || (env.PORT && env.PORT!=="3000"))
     throw new Error("[DEV_PORT_CONFIG] Main Development requires 127.0.0.1:5100 and port 3000.");
   await buildBackend(true,{privateConsole:true});
@@ -69,11 +90,13 @@ try {
     throw new Error("[PORT_IN_USE] The health response did not come from the launched backend.");
   if(!(await bindable(3000)))throw new Error("[PORT_IN_USE] Frontend cannot bind 127.0.0.1:3000. Use npm.cmd run dev:status.");
   if(stopping)process.exit(0);
-  const frontend=watch(spawn(process.execPath,[path.join(root,"frontend/node_modules/next/dist/bin/next"),"dev","--webpack","--hostname","127.0.0.1","--port","3000"],{
+  const next = [path.join(root,"frontend/node_modules/next/dist/bin/next"),"dev","--webpack","--hostname","127.0.0.1","--port","3000"];
+  if (tls) next.push("--experimental-https", "--experimental-https-key", tls.key, "--experimental-https-cert", tls.cert);
+  const frontend=watch(spawn(process.execPath,next,{
     cwd:path.join(root,"frontend"),env:{...frontendEnvironment(env),NODE_ENV:"development",PORT:"3000",HOSTNAME:"127.0.0.1"},stdio:"inherit",windowsHide:false
   }),"frontend");
   await record("frontend",frontend.pid);
-  console.log("React / Next.js: http://127.0.0.1:3000 | ASP.NET Core + SQL Server: http://127.0.0.1:5100");
+  console.log("React / Next.js: " + env.Site__Url + " | ASP.NET Core + SQL Server: " + env.DOTNET_API_URL);
 }catch(error){
   if(!stopping)console.error(error.message);
   process.exit(stopping?0:1);

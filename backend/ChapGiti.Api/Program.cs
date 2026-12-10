@@ -39,6 +39,9 @@ if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.Enabled(builder.Env
         return;
     }
 }
+// These values are issued by this process after checking the actual SQL connection.
+builder.Configuration["Notifications:VerifiedLocalRuntime"] = null;
+builder.Configuration["Notifications:LocalRuntimeStartedAt"] = null;
 if (args.Contains("--main-development"))
 {
     if (!builder.Environment.IsDevelopment() ||
@@ -48,7 +51,22 @@ if (args.Contains("--main-development"))
         Environment.ExitCode = 1;
         return;
     }
+    try { await MainDevelopmentDatabase.Verify(pinned); }
+    catch (SqlException error)
+    {
+        Console.Error.WriteLine($"[DATABASE_CONNECTION] Local SQL verification failed ({error.Number}).");
+        Environment.ExitCode = 1;
+        return;
+    }
     builder.Configuration["ConnectionStrings:SqlServer"] = pinned;
+    builder.Configuration["Notifications:VerifiedLocalRuntime"] = "true";
+    builder.Configuration["Notifications:LocalRuntimeStartedAt"] =
+        DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+    if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration))
+        builder.Configuration["Otp:VerificationEnabled"] = "true";
+    var localOtp = new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration, builder.Environment);
+    if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration) && localOtp.Enabled && !localOtp.Available)
+        Console.WriteLine("[LOCAL_OTP] OTP delivery is unavailable. Verify the approved test phone and a newly issued MELIPAYAMAK_CONSOLE_API_KEY.");
 }
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);

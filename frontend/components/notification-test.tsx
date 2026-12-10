@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api-error";
 import { createRequestId } from "@/lib/request-id";
 
 type Channel = "push" | "sms";
-type Status = { channel: Channel; state: string; errorCode: string | null; accepted: boolean; delivered: boolean };
+type Status = { channel: Channel; state: string; errorCode: string | null; accepted: boolean; delivered: boolean; startedAt?: string | null; providerReceipt?: string | null };
 type Feedback = { message: string; kind: "status" | "error" };
 const endpoint = "admin/notifications/test";
 const pending = (status: Status | undefined) => !status || ["pending", "sending", "retry"].includes(status.state);
@@ -22,6 +22,8 @@ function describe(status: Status): Feedback {
   };
   if (pending(status)) return { message: "آزمون در صف ارسال است.", kind: "status" };
   if (status.errorCode === "SMS_REJECTED") return { message: "ملی‌پیامک درخواست ارسال را رد کرد.", kind: "error" };
+  if (status.errorCode === "SMS_CREDENTIALS_REFUSED") return { message: "ملی‌پیامک دسترسی این کلید یا حساب را نپذیرفت.", kind: "error" };
+  if (status.errorCode === "SMS_PAYMENT_REQUIRED") return { message: "ملی‌پیامک وضعیت پرداخت را رد کرد. اعتبار حساب را در کنسول بررسی کنید.", kind: "error" };
   if (status.state === "unknown") return { message: "نتیجه ارسال از سرویس تأیید نشد.", kind: "error" };
   if (status.errorCode === "DAILY_LIMIT") return { message: "سقف روزانهٔ ارسال این کانال تکمیل شده است.", kind: "error" };
   if (status.errorCode === "SMS_TEST_ORDER_UNAVAILABLE") return { message: "ارسال متوقف شد. سفارش آزمایشی در این دیتابیس پیدا نشد.", kind: "error" };
@@ -76,10 +78,10 @@ export function useNotificationTest(channel: Channel) {
   }, [channel, checkCount, testId]);
 
   const blocked = busy || cooldown.seconds > 0 || (testId !== undefined && pending(status));
-  async function send(deviceId?: string) {
+  async function send({ deviceId, orderId }: { deviceId?: string; orderId?: string } = {}) {
     if (inFlight.current || blocked) return;
     inFlight.current = true;
-    const key = deviceId ?? channel;
+    const key = deviceId ?? orderId ?? channel;
     const requestId = submitted.current.get(key) ?? createRequestId();
     submitted.current.set(key, requestId);
     setBusy(true);
@@ -90,7 +92,7 @@ export function useNotificationTest(channel: Channel) {
     try {
       const result = await api<{ testId: number }>(endpoint, {
         method: "POST",
-        body: JSON.stringify({ channel, deviceId, requestId }),
+        body: JSON.stringify({ channel, deviceId, orderId, requestId }),
       });
       setTestId(result.testId);
       submitted.current.delete(key);
@@ -105,17 +107,18 @@ export function useNotificationTest(channel: Channel) {
     }
   }
 
-  return { send, blocked, busy, seconds: cooldown.seconds, feedback: feedback ?? (testId ? status ? describe(status) : { message: "آزمون در صف ارسال است.", kind: "status" } as const : undefined),
+  return { send, blocked, busy, startedAt: status?.startedAt, providerReceipt: status?.providerReceipt, seconds: cooldown.seconds, feedback: feedback ?? (testId ? status ? describe(status) : { message: "آزمون در صف ارسال است.", kind: "status" } as const : undefined),
     statusUnavailable, refresh: testId ? () => setCheckCount(count => count + 1) : undefined };
 }
 
 export function NotificationTestFeedback({ test, id }: { test: ReturnType<typeof useNotificationTest>; id: string }) {
-  const { busy, feedback, seconds, statusUnavailable, refresh } = test;
+  const { busy, feedback, seconds, statusUnavailable, refresh, providerReceipt } = test;
   return <div id={id} className="notification-test-feedback">
     {busy && <p className="notice" role="status">در حال ثبت آزمون…</p>}
     {feedback && <p className={feedback.kind === "error" ? "error-message" : "notice"} role={feedback.kind === "error" ? "alert" : "status"}>{feedback.message}</p>}
     {seconds > 0 && <p className="notice" role="timer">زمان باقی‌مانده تا آزمون بعدی: {seconds.toLocaleString("fa-IR")} ثانیه</p>}
     {statusUnavailable && <p className="error-message" role="alert">خواندن وضعیت آزمون انجام نشد.</p>}
+    {providerReceipt && <p>شناسهٔ رسید ملی‌پیامک <bdi>{providerReceipt}</bdi></p>}
     {refresh && <button className="button button-outline" type="button" onClick={refresh}>بازخوانی وضعیت این آزمون</button>}
   </div>;
 }

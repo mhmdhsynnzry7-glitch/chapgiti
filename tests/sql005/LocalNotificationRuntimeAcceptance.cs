@@ -1,0 +1,71 @@
+using ChapGiti.Application.Common;
+using ChapGiti.Application.Notifications;
+using ChapGiti.Infrastructure.Messaging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ChapGiti.SqlAcceptanceTests;
+
+internal static class LocalNotificationRuntimeAcceptance
+{
+    internal static async Task Run(IsolatedDatabase database, OrderWorkflowFixtures fixtures, AcceptanceChecks checks, string historicalOrder)
+    {
+        const string test = "admin/notifications/test";
+        const string devices = "admin/notifications/devices";
+        var order = await fixtures.LegacyOrder("review", null, modern: true);
+        await database.Write("UPDATE dbo.Orders SET title=N'[UAT-PRE] Synthetic SMS test' WHERE id=@p0", order);
+        var code = (await database.Read("SELECT code FROM dbo.Orders WHERE id=@p0", order))!.Str("code");
+        var transports = new SmartNotificationTransports(new("push"), new("sms"));
+        await using var host = await AcceptanceHost.Start(database, transports, localLive: true);
+        using var worker = new NotificationWorker(host.Services.GetRequiredService<IServiceScopeFactory>(),
+            host.Services.GetRequiredService<NotificationChannels>(), NullLogger<NotificationWorker>.Instance);
+        using var admin = host.Client();
+        using var customer = host.Client();
+        await checks.Request(admin, "POST", "auth/login", new { username = "admin", password = OrderWorkflowFixtures.Password });
+        await checks.Request(customer, "POST", "customer/login", new { phone = OrderWorkflowFixtures.Phone, password = OrderWorkflowFixtures.Password });
+        var policy = new DeliveryPolicy { PushEnabled = true, SmsEnabled = true, AdminPhone = OrderWorkflowFixtures.OtherPhone };
+        await checks.Request(admin, "PUT", "admin/notifications/settings", policy);
+        var local = host.Services.GetRequiredService<NotificationChannels>();
+        checks.Check(local.LocalLive && local.Push && local.Sms && !local.Simulated, "verified regular Development enables both explicitly authorized providers");
+        var pending = (await database.Read("SELECT COUNT_BIG(*) n FROM dbo.Notification_Outbox WHERE State IN ('pending','retry')"))!.Num("n");
+        checks.Check(pending > 0 && !await worker.ProcessOne(default), "local Live worker ignores pre-existing mock and historical jobs");
+
+        await checks.Request(customer, "GET", "admin/notifications/test-orders", expected:401);
+        var candidates = (await checks.Request(admin, "GET", "admin/notifications/test-orders")).AsArray();
+        checks.Check(candidates.Any(item => item?["id"]?.ToString() == order && item.AsObject().Count == 2) &&
+            candidates.All(item => item?["id"]?.ToString() != historicalOrder), "only explicitly marked orders expose their ID and tracking code to the admin selector");
+        await checks.Request(admin, "POST", test, new { channel = "sms" }, expected:503);
+        await checks.Request(admin, "POST", test, new { channel = "sms", orderId = historicalOrder }, expected:503);
+        var key = Guid.NewGuid();
+        var request = new { channel = "sms", orderId = order, requestId = key };
+        var job = (await checks.Request(admin, "POST", test, request))["testId"]!.GetValue<long>();
+        var duplicate = await checks.Request(admin, "POST", test, request);
+        checks.Check(duplicate["testId"]!.GetValue<long>() == job, "manual SMS retry with the same selection shares one outbox job");
+        await checks.Request(admin, "POST", test, new { channel = "sms", orderId = historicalOrder, requestId = key }, expected:409);
+        await database.Write("""
+            INSERT dbo.Notification_Outbox (DeviceId,SessionId,Channel,State,Purpose,DispatchKey,CreatedAt,DueAt,ExpiresAt)
+            SELECT DeviceId,SessionId,Channel,'pending',Purpose,DispatchKey + '/stale',DATEADD(second,-900,CreatedAt),DueAt,ExpiresAt
+            FROM dbo.Notification_Outbox WHERE Id=@p0
+            """, job);
+        checks.Check(await worker.ProcessOne(default) && !await worker.ProcessOne(default), "only the fresh local job reaches the worker and previously authorized local jobs are not replayed");
+        checks.Check(transports.Sms.Messages.Single() is { } sent && sent.Address == OrderWorkflowFixtures.OtherPhone &&
+            sent.Sms == new OrderSms(OrderSmsTemplate.NEW_ORDER, code),
+            "real local application path passes only the selected real tracking code and the authorized admin number to its transport");
+        var outcome = await checks.Request(admin, "GET", test + "/" + job);
+        checks.Check(outcome["providerReceipt"] != null && outcome["accepted"]!.GetValue<bool>() && !outcome["delivered"]!.GetValue<bool>() &&
+            outcome["startedAt"]?.ToString().EndsWith("Z", StringComparison.Ordinal) == true, "local test reports provider receipt and UTC attempt time independently of handset delivery");
+
+        var subscriber = Guid.NewGuid();
+        await checks.Request(customer, "POST", "customer/notifications/devices", new { subscriberId = subscriber }, expected:403);
+        var candidate = (await checks.Request(admin, "POST", devices, new { subscriberId = subscriber }))["id"]!.ToString();
+        checks.Check(!await worker.ProcessOne(default), "no local proof challenge is dispatched before administrator approval");
+        await checks.Request(admin, "POST", devices + "/" + candidate + "/approve", new {});
+        checks.Check(await worker.ProcessOne(default), "approved local push challenge reaches the mock provider");
+        var proof = Uri.UnescapeDataString(transports.Push.Messages.Single().Path.Split("&proof=")[1]);
+        await checks.Request(admin, "POST", devices + "/" + candidate + "/confirm", new { proof });
+        await checks.Request(admin, "POST", test, new { channel = "push", deviceId = candidate });
+        checks.Check(await worker.ProcessOne(default) && transports.Push.Messages.Count == 2 &&
+            transports.Push.Messages.All(message => message.Address == subscriber.ToString()),
+            "local admin's approved and browser-proven device is the exclusive push destination");
+    }
+}

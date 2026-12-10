@@ -4,6 +4,26 @@ namespace ChapGiti.Api.Http;
 
 internal static class MainDevelopmentDatabase
 {
+    internal static async Task Verify(string pinned)
+    {
+        if (Environment.MachineName.Equals("SRV3231192225", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("[DATABASE_CONFIG] The production machine cannot run local Development delivery.");
+        await using var connection = new SqlConnection(pinned);
+        await connection.OpenAsync();
+        await using var probe = connection.CreateCommand();
+        probe.CommandText = """
+            SELECT CONVERT(nvarchar(128),SERVERPROPERTY('MachineName')),
+                   CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')),
+                   CONVERT(int,SERVERPROPERTY('IsLocalDB')), DB_NAME(),
+                   CONVERT(nvarchar(30),CONNECTIONPROPERTY('net_transport'))
+            """;
+        await using var result = await probe.ExecuteReaderAsync();
+        if (!await result.ReadAsync() || !result.GetString(0).Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
+            !result.IsDBNull(1) || result.IsDBNull(2) || result.GetInt32(2) != 0 ||
+            result.GetString(3) != "ChapGiti" || result.GetString(4) != "Shared memory")
+            throw new InvalidOperationException("[DATABASE_CONFIG] SQL Server did not confirm the local ChapGiti target over Shared Memory.");
+    }
+
     // Validate before opening a connection, then bind the same local target to Shared Memory.
     internal static bool TryPin(string? connectionString, out string pinned)
     {

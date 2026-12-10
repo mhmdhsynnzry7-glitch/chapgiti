@@ -4,15 +4,30 @@ import { workerPublicKey } from "../frontend/lib/pushfa-worker.mjs";
 
 const templates = ["NEW_ORDER", "QUOTE", "CORRECTION", "FINAL_TERMS", "CUSTOMER_ACTION", "ORDER_READY", "ORDER_REJECTED"];
 
-// Effective main Development policy. The separate acceptance profile supplies its own scope.
-export const developmentDelivery = Object.freeze({NOTIFICATIONS_PROVIDER_MODE:"Mock",
-  NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"false",NOTIFICATIONS_ALLOW_LIVE_TESTS:"false",SMS_ENABLED:"false",OTP_ENABLED:"false",
-  Sms__Enabled:"false",Otp__Enabled:"false"});
+const developmentDefaults = Object.freeze({NOTIFICATIONS_PROVIDER_MODE:"Mock",
+  NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"false",NOTIFICATIONS_ALLOW_LIVE_TESTS:"false",SMS_ENABLED:"false",OTP_ENABLED:"false"});
+
+export function developmentDelivery(env) {
+  return {...developmentDefaults, ...env};
+}
+
+export function wantsLocalLive(env) {
+  return env.NOTIFICATIONS_PROVIDER_MODE?.trim().toLowerCase() === "live"
+    && env.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY?.toLowerCase() === "true"
+    && env.NOTIFICATIONS_ALLOW_LIVE_TESTS?.toLowerCase() === "true";
+}
+
+export function localPushWorkerMatches(root, env) {
+  const file = path.join(root, "frontend/public/pushfa-messaging-sw.js");
+  const key = env.PUSHFA_API_PUBLIC_KEY?.trim();
+  return Boolean(key && env.PUSHFA_API_PRIVATE_KEY?.trim() && existsSync(file)
+    && workerPublicKey(readFileSync(file, "utf8")) === key);
+}
 
 export function verifyNotificationConfig(root, env, { development = false } = {}) {
   const mode = (env.NOTIFICATIONS_PROVIDER_MODE ?? "Disabled").toLowerCase();
   const external = env.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY?.toLowerCase() === "true";
-  if (!["disabled", "mock", "live"].includes(mode) || (development ? mode === "live" || external : mode === "mock"))
+  if (!["disabled", "mock", "live"].includes(mode) || (!development && mode === "mock"))
     throw Error("Set a valid NOTIFICATIONS_PROVIDER_MODE for this environment.");
   if (!development && mode === "live" && external) {
     if (env.SMS_ENABLED?.toLowerCase() === "true") {

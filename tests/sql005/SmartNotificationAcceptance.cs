@@ -325,6 +325,7 @@ internal static class SmartNotificationAcceptance
         checks.Check(report["reportToday"]!.AsArray().Any(row => row!["channel"]!.ToString() == "sms" && row["attempted"]!.GetValue<int>() > 0) &&
             report["smsTemplates"]!.AsObject().Count == 7, "admin gets daily dispatch figures and seven readiness flags without credentials");
         await NotificationTestQuotaAcceptance.Run(database, checks, trackingCode, host, admin, adminDevice);
+        await LocalNotificationRuntimeAcceptance.Run(database, fixtures, checks, order);
 
         string? lastReply = null;
         for (var round = 0; round < 4; round++)

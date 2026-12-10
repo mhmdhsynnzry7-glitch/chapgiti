@@ -33,9 +33,9 @@ internal sealed class AcceptanceHost(WebApplication app, X509Certificate2? local
             handler.ServerCertificateCustomValidationCallback = (request, certificate, _, _) =>
                 request.RequestUri?.IsLoopback == true && certificate?.Thumbprint == localCertificate.Thumbprint;
         var client = new HttpClient(handler) { BaseAddress=new Uri(Origin) };
-        client.DefaultRequestHeaders.Add("Origin",Origin);return client;
+        client.DefaultRequestHeaders.Add("Origin",app.Configuration["Site:Url"]);return client;
     }
-    public static async Task<AcceptanceHost> Start(IsolatedDatabase database, SmartNotificationTransports? delivery = null, bool notificationAcceptance = false)
+    public static async Task<AcceptanceHost> Start(IsolatedDatabase database, SmartNotificationTransports? delivery = null, bool notificationAcceptance = false, bool localLive = false)
     {
         var builder=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName=notificationAcceptance ? "NotificationAcceptance" : "Development",ContentRootPath=AppContext.BaseDirectory,Args=[]});
         builder.Configuration.Sources.Clear();
@@ -47,7 +47,7 @@ internal sealed class AcceptanceHost(WebApplication app, X509Certificate2? local
         });
         builder.Logging.ClearProviders();builder.Logging.AddProvider(new SafeErrors());
         X509Certificate2? localCertificate = null;
-        if (notificationAcceptance)
+        if (notificationAcceptance || localLive)
         {
             using var key = RSA.Create(2048);
             var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -61,15 +61,32 @@ internal sealed class AcceptanceHost(WebApplication app, X509Certificate2? local
         else
             builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddInfrastructure();builder.Services.AddChapGitiApi();
+        // The fixture uses synthetic OTPs and an in-memory/recording transport. It never uses the private runtime key.
+        builder.Services.AddSingleton(new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration));
         builder.Services.AddSingleton<ISmsNotifier, NoSms>();builder.Services.AddSingleton<IOtpSender, NoOtp>();
         if (delivery != null)
         {
             builder.Configuration["NOTIFICATIONS_PROVIDER_MODE"] = "Mock";
             builder.Configuration["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] = OrderWorkflowFixtures.OtherPhone;
-            if (notificationAcceptance)
+            if (notificationAcceptance || localLive)
             {
                 builder.Configuration["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "true";
                 builder.Configuration["NOTIFICATIONS_ACCEPTANCE_PHONE"] = OrderWorkflowFixtures.OtherPhone;
+            }
+            if (localLive)
+            {
+                // In this disposable host only, model the marker issued by the real main-database guard.
+                builder.Configuration["NOTIFICATIONS_PROVIDER_MODE"] = "Live";
+                builder.Configuration["NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY"] = "true";
+                builder.Configuration["Notifications:VerifiedLocalRuntime"] = "true";
+                builder.Configuration["Notifications:LocalRuntimeStartedAt"] = DateTime.UtcNow.ToString("O");
+                builder.Configuration["Notifications:LocalPushWorkerReady"] = "true";
+                builder.Configuration["PUSHFA_API_PUBLIC_KEY"] = "fixture-public";
+                builder.Configuration["PUSHFA_API_PRIVATE_KEY"] = "fixture-private";
+                builder.Configuration["Sms:Enabled"] = "true";
+                builder.Configuration["MELIPAYAMAK_NOTIFICATION_API_KEY"] = "fixture-shared-only";
+                foreach (var template in Enum.GetNames<ChapGiti.Application.Notifications.OrderSmsTemplate>())
+                    builder.Configuration["MELIPAYAMAK_BODY_ID_" + template] = "123456";
             }
             var worker = builder.Services.Single(s => s.ImplementationType == typeof(ChapGiti.Infrastructure.Messaging.NotificationWorker));
             builder.Services.Remove(worker); // Drive each real reservation deterministically, without sleeping.
@@ -86,7 +103,7 @@ internal sealed class AcceptanceHost(WebApplication app, X509Certificate2? local
             host.PresenceProbeKey = Guid.NewGuid().ToString("N");
             PresenceBrowserProbe.Map(app, database, delivery, host.PresenceProbeKey);
         }
-        app.MapChapGitiApi();await app.StartAsync();builder.Configuration["Site:Url"]=app.Urls.Single();
+        app.MapChapGitiApi();await app.StartAsync();builder.Configuration["Site:Url"]=localLive ? "https://localhost:3000" : app.Urls.Single();
         return host;
     }
     public async ValueTask DisposeAsync(){await app.StopAsync();await app.DisposeAsync();localCertificate?.Dispose();}

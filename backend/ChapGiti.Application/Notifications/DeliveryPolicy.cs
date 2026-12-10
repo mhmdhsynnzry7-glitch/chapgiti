@@ -67,10 +67,11 @@ public interface INotificationBrowser
 }
 
 public sealed record DeliveryConfiguration(bool Simulated, bool PushAvailable, bool SmsAvailable, string? PublicKey, string? VerifiedAdminPhone, bool SmsTestAvailable = false,
-    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null, bool OwnerApprovalRequired = false, bool AcceptanceProfile = false);
+    bool DeviceTestAllowed = false, IReadOnlyDictionary<string, bool>? SmsTemplates = null, bool OwnerApprovalRequired = false, bool AcceptanceProfile = false, bool OwnerDeviceOnly = false);
 
 public sealed record NotificationTestRegistration(long Id, bool IsNew);
-public sealed record NotificationTestStatus(string Channel, string State, string? ErrorCode, bool Accepted, bool Delivered);
+public sealed record NotificationTestStatus(string Channel, string State, string? ErrorCode, bool Accepted, bool Delivered, DateTime? StartedAt, string? ProviderReceipt);
+public sealed record NotificationTestOrder(string Id, string Code);
 
 public interface INotificationManagement
 {
@@ -86,7 +87,9 @@ public interface INotificationManagement
     Task<bool> Approve(Guid deviceId);
     Task<bool> Confirm(string sessionId, string browserHash, Guid deviceId, string proof);
     Task<bool> Revoke(NotificationRecipient recipient, Guid deviceId);
-    Task<NotificationTestRegistration> TestAdmin(string sessionId, string channel, Guid? deviceId, Guid? requestId);
+    Task<NotificationTestRegistration> TestAdmin(string sessionId, string channel, Guid? deviceId, Guid? requestId, Guid? orderId);
+    Task<IReadOnlyList<NotificationTestOrder>> TestOrders();
+    Task<DateTime?> LastSmsTest();
     Task<NotificationTestStatus?> TestStatus(string sessionId, long id);
     Task<object> Report(bool today = false);
 }

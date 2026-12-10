@@ -22,14 +22,7 @@
 npm.cmd run dev
 ```
 
-آماده‌سازی پایگاه و بررسی تنظیمات پذیرش، ارسال خارجی انجام نمی‌دهند.
-
-```powershell
-npm.cmd run notifications:acceptance:prepare
-npm.cmd run notifications:acceptance -- --check
-```
-
-پس از آماده‌سازی پایگاه آزمایشی، پذیرش پوش با ثبت دستگاه از مرورگر و تأیید مدیر با `npm.cmd run notifications:acceptance` روی `https://localhost:3410` اجرا می‌شود. برای محدودکردن اجرا به یک کانال، مثلاً `npm.cmd run notifications:acceptance -- --channel=sms` را اجرا کنید. تنظیمات پایدار تست زنده پس از پذیرش باید `false` باشد. [راهنمای پذیرش اعلان](SMART-NOTIFICATIONS-FA.md)
+برای پذیرش واقعی با مجوز مالک، از اجرای عادی `npm.cmd run dev` و حساب اصلی مدیر استفاده کنید. آزمون‌های خودکار در fixture جداگانه و با ارائه‌دهندهٔ شبیه‌سازی‌شده اجرا می‌شوند. [راهنمای پذیرش اعلان](SMART-NOTIFICATIONS-FA.md)
 
 ## بررسی در Windows Server
 

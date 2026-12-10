@@ -13,12 +13,12 @@ function check() {
   } catch {
     throw new Error("Cannot read .env.local or frontend/public/pushfa-messaging-sw.js.");
   }
-  const effective = {...local,...developmentDelivery};
+  const effective = developmentDelivery(local);
   verifyNotificationConfig(fileURLToPath(root), effective, { development: true });
   const key = workerPublicKey(worker);
   if (!key || key !== local.PUSHFA_API_PUBLIC_KEY)
     throw new Error("Official worker and PUSHFA_API_PUBLIC_KEY must match.");
-  console.log("PASS Official root worker and configured public key match. Development uses Mock with external delivery disabled.");
+  console.log("PASS Official root worker and configured public key match. Browser compatibility is verified during enrollment.");
 }
 try {
   check();

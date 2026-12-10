@@ -28,8 +28,12 @@ public sealed class MelipayamakOtpOptions(IConfiguration configuration, IHostEnv
         if (!string.IsNullOrWhiteSpace(key)) IsReplacement(key.Trim(), RotationFile);
     }
 
-    private bool KeyAllowed => !NotificationAcceptance.Enabled(environment) || IsReplacement(ApiKey, RotationFile);
-    public bool CanSend(string phone) => !NotificationAcceptance.Enabled(environment) ||
+    private bool Local => environment?.IsDevelopment() == true;
+    private bool Guarded => Local || NotificationAcceptance.Enabled(environment);
+    private bool KeyAllowed => !Guarded ||
+        (!Local || NotificationAcceptance.LocalLiveAllowed(configuration, environment)) &&
+        IsReplacement(ApiKey, RotationFile);
+    public bool CanSend(string phone) => !Guarded ||
         NotificationAcceptance.PhoneAllowed(configuration, phone) && KeyAllowed;
     public bool Enabled => configuration.GetValue<bool>("Otp:Enabled");
     public string ApiKey => configuration["Otp:ApiKey"]?.Trim() ?? "";

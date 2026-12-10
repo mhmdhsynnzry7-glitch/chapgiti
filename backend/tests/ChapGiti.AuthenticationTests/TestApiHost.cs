@@ -9,6 +9,7 @@ using ChapGiti.Application.Authentication;
 using ChapGiti.Infrastructure;
 using ChapGiti.Infrastructure.Messaging;
 using ChapGiti.Application.Realtime;
+using ChapGiti.Application.Notifications;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
@@ -26,7 +27,7 @@ internal sealed class TestApiHost : IAsyncDisposable
     public string Origin => App.Urls.Single();
     private TestApiHost(AuthFixture fixture,MemoryApiData data,WebApplication app){Fixture=fixture;Data=data;App=app;}
     public static async Task<TestApiHost> Start(bool browser=false, bool production=false, bool otpVerificationEnabled=true,
-        HttpMessageHandler? otpProviderHandler=null, ILoggerProvider? errorLogger=null)
+        HttpMessageHandler? otpProviderHandler=null, ILoggerProvider? errorLogger=null, INotificationManagement? notifications=null)
     {
         var f=new AuthFixture();var actor=f.Existing(true);f.Store.Administrators.Add(actor);
         f.Store.LegacyAdmins[AuthFixture.AdminEmail]=f.Passwords.Hash(AuthFixture.Password);
@@ -43,6 +44,8 @@ internal sealed class TestApiHost : IAsyncDisposable
         builder.Logging.ClearProviders();if(errorLogger!=null)builder.Logging.AddProvider(errorLogger);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddInfrastructure();builder.Services.AddChapGitiApi();
+        // The fixture uses synthetic OTPs and an in-memory/recording transport. It never uses the private runtime key.
+        builder.Services.AddSingleton(new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration));
         builder.Services.AddSingleton<IAccountRepository>(f.Store);
         builder.Services.AddSingleton<ISessionRepository>(f.Store);
         builder.Services.AddSingleton<IAccessSessionRepository>(f.Store);
@@ -56,6 +59,7 @@ internal sealed class TestApiHost : IAsyncDisposable
             builder.Services.AddHttpClient<IOtpSender, MelipayamakOtpSender>()
                 .RemoveAllLoggers()
                 .ConfigurePrimaryHttpMessageHandler(() => otpProviderHandler);
+        if (notifications != null) builder.Services.AddSingleton(notifications);
         builder.Services.AddSingleton<IContentDefaults>(memory);
         builder.Services.AddSingleton<IContentRepository>(memory);
         builder.Services.AddSingleton<ICutTariffRepository>(new MemoryCutTariffs(memory));

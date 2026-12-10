@@ -63,6 +63,7 @@ await Suite(nameof(BannerContactScenarios), () => BannerContactScenarios.Run(Che
 await Suite(nameof(CmsVisibilityScenarios), () => CmsVisibilityScenarios.Run(Check));
 await Suite(nameof(PricingScenarios), () => { PricingScenarios.Run(Check); return Task.CompletedTask; });
 await Suite(nameof(SmartNotificationScenarios), () => SmartNotificationScenarios.Run(Check));
+await Suite(nameof(NotificationManualApiScenarios), () => NotificationManualApiScenarios.Run(Check));
 await Suite(nameof(TransportScenarios), () => { TransportScenarios.Run(Check); return Task.CompletedTask; });
 await Suite(nameof(ApiScenarios), () => ApiScenarios.Run(Check));
 await Suite(nameof(RequestQuoteScenarios), () => RequestQuoteScenarios.Run(Check));

@@ -3,10 +3,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ChapGiti.Application.Notifications;
+using Microsoft.Extensions.Logging;
 
 namespace ChapGiti.Infrastructure.Messaging;
 
-internal sealed class MelipayamakNotificationTransport(HttpClient http, NotificationChannels options) : INotificationTransport
+internal sealed class MelipayamakNotificationTransport(HttpClient http, NotificationChannels options, ILogger<MelipayamakNotificationTransport>? log = null) : INotificationTransport
 {
     internal const string SharedEndpoint = "https://console.melipayamak.com/api/send/shared/";
     public string Channel => "sms";
@@ -22,7 +23,12 @@ internal sealed class MelipayamakNotificationTransport(HttpClient http, Notifica
         {
             // The transport handler appends the key below the HttpClient logging/telemetry boundary.
             using var response = await http.PostAsJsonAsync(SharedEndpoint, new { bodyId, to = message.Address, args = new[] { sms.TrackingCode } }, token);
-            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
+            log?.LogInformation("MelliPayamak Console Shared responded with HTTP {StatusCode}", (int)response.StatusCode);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return new(DeliveryOutcome.Failed, ErrorCode: "SMS_CREDENTIALS_REFUSED");
+            if (response.StatusCode == HttpStatusCode.PaymentRequired)
+                return new(DeliveryOutcome.Failed, ErrorCode: "SMS_PAYMENT_REQUIRED");
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
                 return new(DeliveryOutcome.Failed, ErrorCode: "SMS_REJECTED");
             if (!response.IsSuccessStatusCode)
                 return new(DeliveryOutcome.Unknown, ErrorCode: "SMS_RESPONSE_UNKNOWN");

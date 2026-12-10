@@ -7,15 +7,20 @@ namespace ChapGiti.Infrastructure.Messaging;
 internal sealed class NotificationChannels(IConfiguration config, IHostEnvironment env)
 {
     public bool Simulated => !env.IsProduction() && Mode.Equals("Mock", StringComparison.OrdinalIgnoreCase);
-    private string Mode => config["NOTIFICATIONS_PROVIDER_MODE"] ?? "Disabled";
+    private string Mode => config["NOTIFICATIONS_PROVIDER_MODE"]?.Trim() ?? "Disabled";
     private bool Acceptance => NotificationAcceptance.Enabled(env);
-    public bool CanSendPhone(string address) => !Acceptance || NotificationAcceptance.PhoneAllowed(config, address);
-    public bool OwnerApprovalRequired => Acceptance || Simulated && config.GetValue<bool>("Notifications:RequireDeviceApproval");
+    public bool LocalRuntime => NotificationAcceptance.VerifiedLocal(config, env);
+    public bool LocalLive => NotificationAcceptance.LocalLiveAllowed(config, env);
+    public DateTime LocalRuntimeStartedAt => config.GetValue<DateTime?>("Notifications:LocalRuntimeStartedAt")?.ToUniversalTime() ?? DateTime.MaxValue;
+    public bool CanSendPhone(string address) => !(Acceptance || LocalLive) || NotificationAcceptance.PhoneAllowed(config, address);
+    public bool OwnerApprovalRequired => Acceptance || LocalLive || Simulated && config.GetValue<bool>("Notifications:RequireDeviceApproval");
     public bool AcceptanceProfile => Acceptance;
-    public bool CanSendDevice(DeliveryEnvelope message) => !Acceptance ||
+    public bool CanSendDevice(DeliveryEnvelope message) => !(Acceptance || LocalLive) ||
         Live && Guid.TryParseExact(message.Address, "D", out var subscriber) &&
         subscriber != Guid.Empty && message.ApprovedSubscriber == subscriber;
-    public bool Live => (env.IsProduction() || Acceptance && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS")) && Mode.Equals("Live", StringComparison.OrdinalIgnoreCase) && config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
+    public bool Live => LocalLive ||
+        (env.IsProduction() || Acceptance && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS")) &&
+        Mode.Equals("Live", StringComparison.OrdinalIgnoreCase) && config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
     public string? PublicKey => config["PUSHFA_API_PUBLIC_KEY"];
     public string? PrivateKey => config["PUSHFA_API_PRIVATE_KEY"];
     public string? VerifiedPhone => config["NOTIFICATIONS_VERIFIED_ADMIN_PHONE"] is string p && Regex.IsMatch(p, @"\A09[0-9]{9}\z") ? p : null;
@@ -30,7 +35,9 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
         int.TryParse(config["MELIPAYAMAK_BODY_ID_" + template], System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0 ? value : null;
     public bool SmsTemplatesConfigured => Enum.GetValues<OrderSmsTemplate>().All(template => BodyId(template) != null);
-    public bool Push => Simulated || Live && !string.IsNullOrWhiteSpace(PublicKey) && !string.IsNullOrWhiteSpace(PrivateKey);
+    public bool Push => Simulated || Live && !string.IsNullOrWhiteSpace(PublicKey) && !string.IsNullOrWhiteSpace(PrivateKey) &&
+        (!LocalLive || config.GetValue<bool>("Notifications:LocalPushWorkerReady") &&
+            Uri.TryCreate(Origin, UriKind.Absolute, out var site) && site.Scheme == "https");
     public bool Sms => Simulated || Live && config.GetValue<bool>("Sms:Enabled") && !string.IsNullOrWhiteSpace(ConsoleKey) && SmsTemplatesConfigured;
     public decimal? UnitCredit(string channel)
     {
@@ -38,6 +45,7 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
         return decimal.TryParse(config[key], System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0 && value <= 1000000 ? value : null;
     }
-    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone != null && !string.IsNullOrWhiteSpace(SmsTestOrderCode),
-        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null), OwnerApprovalRequired, AcceptanceProfile);
+    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone is string phone && CanSendPhone(phone),
+        TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null),
+        OwnerApprovalRequired, AcceptanceProfile || LocalRuntime, LocalLive);
 }

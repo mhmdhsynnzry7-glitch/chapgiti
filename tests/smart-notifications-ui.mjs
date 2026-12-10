@@ -129,18 +129,25 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await admin.getByLabel("مهلت بررسی تحویل پوش (دقیقه)").fill("25");
   await button(admin,"ذخیرهٔ سیاست اعلان").click();
   await admin.getByText("سیاست اعلان‌ها ذخیره شد.").waitFor();
-  check(saved?.pushEnabled && saved.waitMinutes===25 && saved.smsEvents.includes('quote.accepted') && saved.smsEvents.includes('order.rejected') && await button(admin,"آزمون پیامک مدیر").isDisabled(),"admin policy persists and self-test requires a verified configured destination");
+  check(saved?.pushEnabled && saved.waitMinutes===25 && saved.smsEvents.includes('quote.accepted') && saved.smsEvents.includes('order.rejected') && await button(admin,"ارسال پیامک آزمایشی").isDisabled(),"admin policy persists and self-test requires a verified configured destination");
 
+  const testOrder = { id:"b4a2bbcc-f375-4a2a-a287-c5dfa3f789c4", code:"UAT-SMS-001" };
+  await admin.route("**/api/admin/notifications/test-orders", route => route.fulfill({ json:[testOrder] }));
   smsReady = true;
   testDeviceReady = true;
   saved = { ...saved, smsEnabled:true, adminPhone:"09120000000" };
   await button(admin, "بازخوانی وضعیت و گزارش").click();
   await button(admin, "تازه‌سازی درخواست‌ها").click();
-  const sms = button(admin, "آزمون پیامک مدیر");
+  const sms = button(admin, "ارسال پیامک آزمایشی");
   const push = button(admin, "آزمون پوش این دستگاه");
   await push.waitFor();
+  const selector = admin.getByRole("combobox", {name:"سفارش آزمایشی", exact:true});
+  await selector.locator("option").filter({hasText:testOrder.code}).waitFor({state:"attached"});
+  check(await sms.isDisabled(), "SMS test requires selecting a valid order in the admin panel");
+  await selector.selectOption(testOrder.id);
+  await admin.getByText("کد پیگیری " + testOrder.code, {exact:true}).waitFor();
   let requests = 0, pushRequests = 0;
-  let smsStatus = {channel:"sms",state:"accepted",accepted:true,delivered:false,errorCode:null};
+  let smsStatus = {channel:"sms",state:"accepted",accepted:true,delivered:false,errorCode:null,providerReceipt:"1234567",startedAt:new Date().toISOString()};
   await admin.route("**/api/admin/notifications/test", async route => {
     const body = route.request().postDataJSON();
     assert.match(body.requestId, /^[0-9a-f-]{36}$/);
@@ -149,6 +156,7 @@ export async function smartNotificationUi(customer, admin, base, check) {
       assert.equal(body.deviceId, device);
       return route.fulfill({ json:{testId:43} });
     }
+    assert.equal(body.orderId,testOrder.id);
     requests++;
     if (requests === 1) {
       await new Promise(resolve => setTimeout(resolve,150));
@@ -169,8 +177,9 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await timer.waitFor({state:"hidden"});
   await sms.click();
   await admin.getByText("ملی‌پیامک درخواست را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.",{exact:true}).waitFor();
+  await admin.getByText("شناسهٔ رسید ملی‌پیامک 1234567", {exact:true}).waitFor();
   check(requests === 2 && pushRequests === 1, "Push continues during the SMS cooldown and acceptance is not displayed as handset delivery");
-  const smsSection = admin.getByRole("region", {name:"آزمون ملی‌پیامک"});
+  const smsSection = admin.getByRole("region", {name:"ارسال آزمایشی ملی‌پیامک"});
   smsStatus = {channel:"sms",state:"failed",accepted:false,delivered:false,errorCode:"SMS_REJECTED"};
   await button(smsSection, "بازخوانی وضعیت این آزمون").click();
   await smsSection.getByRole("alert").filter({hasText:"ملی‌پیامک درخواست ارسال را رد کرد."}).waitFor();

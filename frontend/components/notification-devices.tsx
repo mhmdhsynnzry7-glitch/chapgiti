@@ -96,6 +96,7 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
 
   return (
     <section className={(admin ? "panel" : "portal-card") + " notification-device-settings"} aria-label="دستگاه‌های اعلان">
+      {admin && <div className="panel-title"><h2>مدیریت دستگاه‌ها</h2></div>}
       <button className={admin ? secondary : "text-link"} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         فعال‌سازی اعلان روی گوشی و مرورگر
       </button>
@@ -124,7 +125,7 @@ export default function NotificationDevices({ admin = false }: { admin?: boolean
             {data.ownerApprovalRequired && device.current && !device.active && <span>کد درخواست این مرورگر <bdi>{device.id.slice(0, 12)}</bdi></span>}
             <button type="button" className="text-link" disabled={busy} onClick={() => void act(() => revoke(device.id))}>قطع اتصال</button>
             {admin && data.testAllowed && device.active && <button type="button" className={secondary} aria-describedby="notification-push-test-feedback"
-              disabled={busy || pushTest.blocked} onClick={() => void pushTest.send(device.id)}>آزمون پوش این دستگاه</button>}
+              disabled={busy || pushTest.blocked} onClick={() => void pushTest.send({ deviceId: device.id })}>آزمون پوش این دستگاه</button>}
           </div>
         ))}
         {admin && data?.ownerApprovalRequired && <div className="form-grid">

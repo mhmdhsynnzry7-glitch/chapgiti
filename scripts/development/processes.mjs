@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const run = promisify(execFile);
@@ -92,7 +93,16 @@ export function classify(snapshot,role,pid){
     if(!isChildOf(p,direct)||!isNode(direct))return unknown;
     const [cli,...flags]=argsOf(direct);
     if((!isScript(cli,"frontend/node_modules/next/dist/bin/next") && norm(cli)!==norm("node_modules/next/dist/bin/next")) ||
-      flags.join(" ")!=="dev --webpack --hostname 127.0.0.1 --port 3000")return unknown;
+      flags.slice(0,6).join(" ")!=="dev --webpack --hostname 127.0.0.1 --port 3000")return unknown;
+    if (flags.length > 6) {
+      const session = snapshot.records.find(s => same(s.frontend, direct))
+        ?? snapshot.records.find(s => same(s.worker, snapshot.byId.get(direct.parent)));
+      if (!session || flags.length !== 11 || flags[6] !== "--experimental-https" ||
+          flags[7] !== "--experimental-https-key" || flags[9] !== "--experimental-https-cert") return unknown;
+      const privateDir = path.join(tmpdir(), "chapgiti-dev-tls-" + session.id);
+      if (norm(flags[8]) !== norm(path.join(privateDir,"localhost.key")) ||
+          norm(flags[10]) !== norm(path.join(privateDir,"localhost.pem"))) return unknown;
+    }
   }
   const session=snapshot.records.find(s=>same(s[role],direct));
   if(!session && snapshot.records.some(s=>s[role]?.pid===direct.pid))return unknown;

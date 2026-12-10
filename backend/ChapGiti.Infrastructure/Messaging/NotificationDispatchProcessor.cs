@@ -12,8 +12,23 @@ internal sealed record DispatchWork(long Id, Guid Claim, string Channel, string?
 
 internal sealed partial class NotificationDeliveryStore
 {
+    private IQueryable<NotificationDispatch> RuntimeJobs()
+    {
+        var jobs = db.Context.NotificationOutbox.AsQueryable();
+        if (channels.LocalLive)
+        {
+            var startedAt = channels.LocalRuntimeStartedAt;
+            return jobs.Where(q => q.CreatedAt >= startedAt &&
+                (q.Purpose == "test" && (q.DispatchKey.StartsWith(LocalSmsPrefix) || q.DispatchKey.StartsWith(LocalPushPrefix)) ||
+                    q.Purpose == "enroll" && q.DispatchKey.StartsWith(LocalPushPrefix)));
+        }
+        if (channels.LocalRuntime && !channels.Simulated)
+            return jobs.Where(_ => false);
+        return jobs.Where(q => !q.DispatchKey.StartsWith(LocalSmsPrefix) && !q.DispatchKey.StartsWith(LocalPushPrefix));
+    }
+
     private IQueryable<NotificationDispatch> Due(DateTime now, bool recoverInterrupted = false) =>
-        db.Context.NotificationOutbox.Where(q => q.DueAt <= now && (!channels.AcceptanceProfile || (q.Channel == "push" ? channels.Push : channels.Sms)) &&
+        RuntimeJobs().Where(q => q.DueAt <= now && (!(channels.AcceptanceProfile || channels.LocalLive) || (q.Channel == "push" ? channels.Push : channels.Sms)) &&
             ((recoverInterrupted && q.State == "sending") || q.State == "pending" || q.State == "retry" || q.State == "accepted" && q.Channel == "push" && q.Receipt != null && q.ExpiresAt > now));
 
     internal Task<bool> HasDueWork(CancellationToken token) => Due(Now, recoverInterrupted: true).AnyAsync(token);
@@ -23,7 +38,7 @@ internal sealed partial class NotificationDeliveryStore
     {
         var now = Now;
         await db.Execute("DECLARE @r int; EXEC @r=sp_getapplock @Resource='ChapGiti.NotificationDispatch',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000; IF @r<0 THROW 51072,'Dispatch reservation busy',1;");
-        await db.Context.NotificationOutbox.Where(q => q.State == "sending" && q.DueAt <= now && (!channels.AcceptanceProfile || (q.Channel == "push" ? channels.Push : channels.Sms)))
+        await RuntimeJobs().Where(q => q.State == "sending" && q.DueAt <= now && (!(channels.AcceptanceProfile || channels.LocalLive) || (q.Channel == "push" ? channels.Push : channels.Sms)))
             .ExecuteUpdateAsync(set => set.SetProperty(q => q.State, "unknown").SetProperty(q => q.ErrorCode, "INTERRUPTED_SEND").SetProperty(q => q.ClaimId, (Guid?)null));
         var job = await Due(now)
             .OrderBy(q => q.DueAt).ThenBy(q => q.Id).FirstOrDefaultAsync();
@@ -40,13 +55,13 @@ internal sealed partial class NotificationDeliveryStore
         }
         if (job.Channel == "push" ? !channels.Push || !policy.PushEnabled : !channels.Sms || !policy.SmsEnabled)
             return await End("CHANNEL_DISABLED");
-        if (job.Channel == "sms" && !job.DispatchKey.StartsWith(channels.SmsDispatchPrefix, StringComparison.Ordinal))
+        if (job.Channel == "sms" && !job.DispatchKey.StartsWith(channels.LocalLive ? LocalSmsPrefix : channels.SmsDispatchPrefix, StringComparison.Ordinal))
             return await End("SMS_CONTRACT_SUPERSEDED");
         Guid? approvedSubscriber = null;
         if (job.Channel == "push" && channels.OwnerApprovalRequired)
         {
             if (job.DeviceId == null || !await ApprovedDevices.ContainsAsync(job.DeviceId) ||
-                job.Purpose == "enroll" && !job.DispatchKey.StartsWith(ApprovalPrefix, StringComparison.Ordinal))
+                job.Purpose == "enroll" && !job.DispatchKey.StartsWith(OwnerApprovalPrefix, StringComparison.Ordinal))
                 return await End("OWNER_APPROVAL_REQUIRED");
             approvedSubscriber = await db.Context.NotificationDevices.Where(d => d.Id == job.DeviceId && d.RevokedAt == null)
                 .Select(d => (Guid?)d.SubscriberId).SingleOrDefaultAsync();
@@ -150,7 +165,8 @@ internal sealed partial class NotificationDeliveryStore
             if (job.Channel == "sms")
             {
                 address = VerifiedAdmin(policy);
-                var trackingCode = await VerifiedTestOrderCode();
+                Guid? orderId = Guid.TryParseExact(job.DispatchKey[(job.DispatchKey.LastIndexOf('/') + 1)..], "D", out var selected) ? selected : null;
+                var trackingCode = await VerifiedTestOrderCode(orderId);
                 if (trackingCode == null) return await End("SMS_TEST_ORDER_UNAVAILABLE");
                 sms = new(OrderSmsTemplate.NEW_ORDER, trackingCode);
             }
@@ -231,10 +247,17 @@ internal sealed partial class NotificationDeliveryStore
             ? "PUSH_DELIVERED" : null;
     }
 
-    private async Task<string?> VerifiedTestOrderCode()
+    private async Task<string?> VerifiedTestOrderCode(Guid? selectedOrder)
     {
+        if (selectedOrder is Guid id)
+        {
+            var selected = await MarkedTestOrders().Where(o => o.Id == id.ToString("D")).Select(o => o.Code).SingleOrDefaultAsync();
+            return selected != null && ValidTrackingCode(selected) ? selected : null;
+        }
+        if (channels.LocalLive)
+            return null;
         var code = channels.SmsTestOrderCode?.Trim();
-        if (code == null || !System.Text.RegularExpressions.Regex.IsMatch(code, @"\A[A-Za-z0-9-]{1,20}\z"))
+        if (code == null || !ValidTrackingCode(code))
             return null;
         return await db.Context.Orders.AsNoTracking().Where(o => o.Code == code).Select(o => o.Code).SingleOrDefaultAsync();
     }

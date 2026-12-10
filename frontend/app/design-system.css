@@ -271,3 +271,9 @@ main.admin-login h1 { font-size:24px; } body:has(main.admin-login) { background:
 .notification-settings .notification-device-settings > .form-grid { grid-template-columns:minmax(0,1fr); }
 .notification-settings .notification-test-feedback:not(:empty) { margin-block-start:12px; justify-items:start; }
 .notification-settings .notification-test-feedback :is(.notice,.error-message) { margin:0; width:100%; overflow-wrap:anywhere; }
+
+.notification-settings .notification-service-status { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:10px; }
+.notification-settings .notification-service-status > div { background:var(--ui-bg); border:1px solid var(--ui-border); border-radius:var(--ui-control); padding:10px 12px; }
+.notification-settings .notification-service-status dd { margin:4px 0 0; font-weight:650; }
+.notification-settings .panel > .field { max-inline-size:420px; margin-block:12px; }
+.notification-settings .notification-last-test { color:var(--ui-muted); margin-block-start:12px; }

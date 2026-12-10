@@ -18,18 +18,20 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
         return UseCaseResult.Json(new
         {
             devices = await management.Devices(actor.Owner, browser.BrowserHash(false)),
-            available = config.PushAvailable && policy.PushEnabled,
+            available = config.PushAvailable && policy.PushEnabled && (admin || !config.OwnerDeviceOnly),
             simulated = config.Simulated,
             config.OwnerApprovalRequired,
             pendingApprovals = admin && config.OwnerApprovalRequired ? await management.PendingApprovals() : null,
             testAllowed = admin && config.DeviceTestAllowed,
-            publicKey = config.PushAvailable && policy.PushEnabled && !config.Simulated ? config.PublicKey : null
+            publicKey = config.PushAvailable && policy.PushEnabled && !config.Simulated && (admin || !config.OwnerDeviceOnly) ? config.PublicKey : null
         });
     }
 
     public async Task<UseCaseResult> Enroll(bool admin, Guid subscriber)
     {
         var actor = await Actor(admin);
+        if (!admin && management.Configuration.OwnerDeviceOnly)
+            throw new UseCaseException(ErrorKind.Forbidden, "ثبت دستگاه در اجرای محلی فقط از پنل مدیر مجاز است.");
         if (subscriber == Guid.Empty)
             throw new UseCaseException(ErrorKind.Invalid, "شناسه اشتراک معتبر نیست.");
         await sessions.Limit("notification-enroll", 5);
@@ -82,6 +84,8 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             c.SmsTestAvailable,
             c.SmsTemplates,
             hasVerifiedAdminPhone = c.VerifiedAdminPhone != null,
+            verifiedAdminPhone = c.VerifiedAdminPhone,
+            lastSmsTestAt = await management.LastSmsTest(),
             report = await management.Report(),
             reportToday = await management.Report(today: true)
         });
@@ -96,18 +100,24 @@ public sealed class ExternalNotificationService(SessionService sessions, INotifi
             ok = true
         });
     }
-    public async Task<UseCaseResult> Test(string? channel, Guid? id, Guid? requestId)
+    public async Task<UseCaseResult> TestOrders()
+    {
+        await Actor(true);
+        return UseCaseResult.Json(await management.TestOrders());
+    }
+
+    public async Task<UseCaseResult> Test(string? channel, Guid? id, Guid? requestId, Guid? orderId)
     {
         var actor = await Actor(true);
         var validChannel = channel is "sms" or "push";
         await sessions.Limit("notification-test-request-" + (validChannel ? channel : "invalid"), 60, TimeSpan.FromMinutes(5));
-        if (!validChannel || requestId == Guid.Empty || (channel == "push" ? id == null || id == Guid.Empty : id != null))
+        if (!validChannel || requestId == Guid.Empty || (channel == "push" ? id == null || id == Guid.Empty || orderId != null : id != null || orderId == Guid.Empty))
             throw new UseCaseException(ErrorKind.Invalid, "کانال یا دستگاه آزمون معتبر نیست.", code: "NOTIFICATION_TEST_INVALID");
 
         var acceptance = management.Configuration.AcceptanceProfile;
         var job = await unitOfWork.Transaction(async () =>
         {
-            var registration = await management.TestAdmin(actor.Session, channel!, id, requestId);
+            var registration = await management.TestAdmin(actor.Session, channel!, id, requestId, orderId);
             if (registration.IsNew)
                 await sessions.Limit("notification-test-send-" + channel, acceptance ? 10 : 3,
                     TimeSpan.FromMinutes(acceptance ? 5 : 15));

@@ -70,6 +70,19 @@ internal static class SmartNotificationScenarios
         config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "false";
         check(!channels.Live && !otpOptions.CanSend(fixturePhone), "closing acceptance stops all external delivery in that profile");
         env.EnvironmentName = "Development";
+        config["Notifications:VerifiedLocalRuntime"] = "true";
+        config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "true";
+        config["Site:Url"] = "http://127.0.0.1:3000";
+        check(channels.LocalLive && !channels.Push && channels.Status.AcceptanceProfile, "verified local Development has the manual quota but Push requires secure origin and matching worker");
+        config["Site:Url"] = "https://localhost:3000";
+        config["Notifications:LocalPushWorkerReady"] = "true";
+        check(channels.Push && channels.OwnerApprovalRequired && channels.Status.OwnerDeviceOnly && !channels.CanSendDevice(new DeliveryEnvelope(
+            Guid.NewGuid().ToString(), "fixture", "fixture", "/admin/notification-settings", "fixture")),
+            "local Push requires HTTPS and owner proof with an exact approved subscriber");
+        config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "false";
+        check(!channels.LocalLive && !channels.Push, "turning off manual authorization disables local Live");
+        config["Notifications:VerifiedLocalRuntime"] = "false";
+        config["Site:Url"] = "https://example.test";
         config["NOTIFICATIONS_PROVIDER_MODE"] = "Mock";
         check(channels.Simulated && channels.Sms && channels.Push, "mock supplies both local channels");
         env.EnvironmentName = "Production";
@@ -233,6 +246,10 @@ internal static class SmartNotificationScenarios
         handler.Response = """{"status":"کلید کنسول معتبر نیست"}""";
         check(await sms.Send(withTemplate, default) == new DeliveryResult(DeliveryOutcome.Failed, ErrorCode: "SMS_REJECTED"),
             "documented refusal reports a sanitized error");
+        handler.Status = HttpStatusCode.Forbidden;
+        check((await sms.Send(withTemplate, default)).ErrorCode == "SMS_CREDENTIALS_REFUSED", "Console Shared distinguishes provider authorization refusal");
+        handler.Status = HttpStatusCode.PaymentRequired;
+        check((await sms.Send(withTemplate, default)).ErrorCode == "SMS_PAYMENT_REQUIRED", "Console Shared distinguishes the HTTP payment refusal");
         handler.Status = HttpStatusCode.ServiceUnavailable;
         check((await sms.Send(withTemplate, default)).Outcome == DeliveryOutcome.Unknown, "ambiguous SMS outage does not authorize retries");
         handler.Status = HttpStatusCode.OK;

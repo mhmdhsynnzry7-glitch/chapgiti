@@ -10,6 +10,19 @@ public static class NotificationAcceptance
 
     public static bool Enabled(IHostEnvironment? environment) => environment?.EnvironmentName == EnvironmentName;
 
+    public static bool VerifiedLocal(IConfiguration config, IHostEnvironment? env) =>
+        env?.IsDevelopment() == true && config.GetValue<bool>("Notifications:VerifiedLocalRuntime");
+
+    public static bool LocalLiveRequested(IConfiguration config) =>
+        string.Equals(config["NOTIFICATIONS_PROVIDER_MODE"]?.Trim(), "Live", StringComparison.OrdinalIgnoreCase) &&
+        config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY") && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS");
+
+    public static bool LocalLiveAllowed(IConfiguration config, IHostEnvironment? env) =>
+        VerifiedLocal(config, env) && LocalLiveRequested(config) &&
+        Uri.TryCreate(config["Site:Url"], UriKind.Absolute, out var site) && site.IsLoopback &&
+        site.Scheme is "http" or "https" && site.UserInfo.Length == 0 && site.Port == 3000;
+
+
     public static async Task VerifyTarget(IConfiguration config)
     {
         if (config.GetConnectionString("SqlServer") != Connection ||

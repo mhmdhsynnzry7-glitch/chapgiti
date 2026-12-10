@@ -64,5 +64,16 @@ try {
     foreach ($record in @($state, "$state.tmp")) {
         if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
     }
+    $tls = Join-Path ([IO.Path]::GetTempPath()) "chapgiti-dev-tls-$Session"
+    if (Test-Path -LiteralPath $tls -PathType Container) {
+        $folder = Get-Item -LiteralPath $tls -Force
+        if (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            foreach ($name in @("localhost.key", "localhost.pem")) {
+                $pem = Join-Path $tls $name
+                if (Test-Path -LiteralPath $pem -PathType Leaf) { Remove-Item -LiteralPath $pem -Force }
+            }
+            if (!(Get-ChildItem -LiteralPath $tls -Force)) { [IO.Directory]::Delete($tls) }
+        }
+    }
 }
 exit $code

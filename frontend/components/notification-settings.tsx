@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
+import { notificationTime } from "@/lib/notifications";
 import NotificationDevices from "./notification-devices";
 import { NotificationTestFeedback, useNotificationTest } from "./notification-test";
 
@@ -29,6 +30,8 @@ const templateNames: Record<string, string> = {
 const deliveryErrors: Record<string, string> = {
   SMS_CONTRACT_SUPERSEDED: "کار ثبت‌شده با تنظیمات یا قرارداد قبلی پیامک",
   SMS_REJECTED: "رد درخواست توسط ملی‌پیامک",
+  SMS_CREDENTIALS_REFUSED: "دسترسی کلید یا حساب رد شد",
+  SMS_PAYMENT_REQUIRED: "ملی‌پیامک بررسی پرداخت را لازم دانست",
   SMS_NOT_CONFIGURED: "پیکربندی داخلی ملی‌پیامک ناقص است",
   SMS_TEST_ORDER_UNAVAILABLE: "سفارش آزمایشی در این دیتابیس پیدا نشد",
   NO_VERIFIED_DESTINATION: "گیرندهٔ تأییدشده در دسترس نبود",
@@ -64,9 +67,10 @@ type DeliveryRow = {
   channel: string; state: string; errorCode: string | null; count: number;
   attempted: number; accepted: number; delivered: number; read: number; estimatedCredits: number | null;
 };
+type TestOrder = { id: string; code: string };
 type Settings = {
   policy: Policy; simulated: boolean; pushAvailable: boolean; smsAvailable: boolean;
-  hasVerifiedAdminPhone: boolean; smsTestAvailable: boolean; smsTemplates: Record<string, boolean> | null;
+  hasVerifiedAdminPhone: boolean; verifiedAdminPhone?: string | null; lastSmsTestAt?: string | null; smsTestAvailable: boolean; smsTemplates: Record<string, boolean> | null;
   report: DeliveryRow[]; reportToday: DeliveryRow[];
 };
 
@@ -77,6 +81,10 @@ export default function NotificationSettings() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testOrders, setTestOrders] = useState<TestOrder[]>();
+  const [selectedId, setSelectedId] = useState("");
+  const [orderError, setOrderError] = useState(false);
+  const [orderLoad, setOrderLoad] = useState(0);
   const saving = useRef(false);
   const smsTest = useNotificationTest("sms");
   const apply = useCallback((value: Settings) => { setResult(value); setPolicy(value.policy); }, []);
@@ -88,6 +96,22 @@ export default function NotificationSettings() {
       .catch(() => { if (active) setError("اطلاعات مدیریت اعلان دریافت نشد."); });
     return () => { active = false; };
   }, [apply]);
+
+  const smsTestAvailable = result?.smsTestAvailable;
+  useEffect(() => {
+    if (!smsTestAvailable) return;
+    let active = true;
+    api<TestOrder[]>("admin/notifications/test-orders").then(orders => {
+      if (!active) return;
+      setTestOrders(orders);
+      setOrderError(false);
+      setSelectedId(id => orders.some(order => order.id === id) ? id : "");
+    }).catch(() => { if (active) setOrderError(true); });
+    return () => { active = false; };
+  }, [orderLoad, smsTestAvailable]);
+
+  const selectedOrder = testOrders?.find(order => order.id === selectedId);
+  const lastSmsTestAt = smsTest.startedAt ?? result?.lastSmsTestAt;
 
   async function act(operation: () => Promise<void>) {
     if (saving.current) return;
@@ -111,56 +135,93 @@ export default function NotificationSettings() {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
       {result && policy && <>
-        <section className="panel" aria-labelledby="notification-policy-heading">
-          <div className="panel-title">
-            <h2 id="notification-policy-heading">سیاست ارسال اعلان</h2>
-            <small>{result.simulated ? "محیط شبیه‌سازی‌شده" : "پیکربندی سرور"} · پوشفا {result.pushAvailable ? "آماده" : "غیرفعال"} · ملی‌پیامک {result.smsAvailable ? "آماده" : "غیرفعال"}</small>
+        <section className="panel" aria-labelledby="notification-services-heading">
+          <div className="panel-title"><h2 id="notification-services-heading">وضعیت سرویس‌ها</h2>
+            {result.simulated && <small>محیط شبیه‌سازی‌شده</small>}
           </div>
-          <form onSubmit={event => { event.preventDefault(); void act(save); }}>
+          <dl className="notification-service-status">
+            <div><dt>ملی‌پیامک</dt><dd>{result.smsAvailable ? "پیکربندی آماده" : "غیرفعال یا پیکربندی ناقص"}</dd></div>
+            <div><dt>پوشفا</dt><dd>{result.pushAvailable ? "پیکربندی آماده" : "غیرفعال یا پیکربندی ناقص"}</dd></div>
+            <div><dt>شمارهٔ تأییدشدهٔ مدیر</dt><dd><bdi>{result.verifiedAdminPhone || "تنظیم نشده"}</bdi></dd></div>
+          </dl>
+        </section>
+
+        <form id="notification-policy-form" onSubmit={event => { event.preventDefault(); void act(save); }}>
+          <section className="panel" aria-labelledby="notification-channels-heading">
+            <div className="panel-title"><h2 id="notification-channels-heading">تنظیمات کانال‌ها</h2></div>
             <div className="notification-checks">
-              {toggles.map(([key, label]) => (
+              {toggles.slice(0, 2).map(([key, label]) => (
                 <label key={key} className="check-field"><input type="checkbox" checked={policy[key]} onChange={event => setPolicy({ ...policy, [key]: event.target.checked })} />{label}</label>
               ))}
             </div>
-            <div className="form-grid">
-              {limits.map(([key, label, min, max]) => (
-                <label className="field" key={key}>{label}<input type="number" min={min} max={max} required value={policy[key]}
-                  onChange={event => setPolicy({ ...policy, [key]: Number(event.target.value) })} /></label>
-              ))}
-              <label className="field">شمارهٔ تأییدشدهٔ مدیر مسئول
-                <input type="tel" dir="ltr" value={policy.adminPhone ?? ""} onChange={event => setPolicy({ ...policy, adminPhone: event.target.value || null })} />
-              </label>
-            </div>
-            {!result.hasVerifiedAdminPhone && <p className="notice">شمارهٔ تأییدشده هنوز در پیکربندی خصوصی سرور ثبت نشده است.</p>}
-            <fieldset>
-              <legend>رویدادهای مشمول پیامک</legend>
-              <div className="notification-checks">
-                {Object.entries(smsEvents).map(([code, label]) => (
-                  <label key={code} className="check-field"><input type="checkbox" checked={policy.smsEvents.includes(code)} onChange={event =>
-                    setPolicy({ ...policy, smsEvents: event.target.checked ? [...policy.smsEvents, code] : policy.smsEvents.filter(value => value !== code) })} />{label}</label>
-                ))}
-              </div>
-            </fieldset>
-            <button type="submit" className="button" disabled={busy}>ذخیرهٔ سیاست اعلان</button>
-          </form>
-        </section>
+            <label className="field">شمارهٔ تأییدشدهٔ مدیر مسئول
+              <input type="tel" dir="ltr" value={policy.adminPhone ?? ""} onChange={event => setPolicy({ ...policy, adminPhone: event.target.value || null })} />
+            </label>
+          </section>
+        </form>
 
-        <NotificationDevices admin />
-
-        <section className="panel" aria-labelledby="notification-sms-test-heading">
-          <div className="panel-title"><h2 id="notification-sms-test-heading">آزمون ملی‌پیامک</h2></div>
-          {result.smsAvailable && result.hasVerifiedAdminPhone && !result.smsTestAvailable && <p className="notice">برای آزمون پیامک، مجوز آزمون و کد پیگیری سفارش آزمایشی را بررسی کنید.</p>}
-          {result.smsTestAvailable && (!result.policy.smsEnabled || !result.policy.adminPhone) && <p className="notice">سیاست پیامک و شمارهٔ آزمایشی تأییدشده را ذخیره کنید.</p>}
-          <button type="button" className="button" aria-describedby="notification-sms-test-feedback"
-            disabled={busy || smsTest.blocked || !result.smsTestAvailable || !result.policy.smsEnabled || !result.policy.adminPhone}
-            onClick={() => void smsTest.send()}>آزمون پیامک مدیر</button>
-          <NotificationTestFeedback id="notification-sms-test-feedback" test={smsTest} />
+        <section className="panel" aria-labelledby="notification-templates-heading">
+          <div className="panel-title"><h2 id="notification-templates-heading">الگوهای پیامکی</h2></div>
           <details>
             <summary>وضعیت الگوهای پیامک</summary>
             <ul>{Object.entries(templateNames).map(([key, label]) => (
               <li key={key}>{label} · {result.smsTemplates?.[key] ? "شناسه تنظیم شده" : "شناسه تنظیم نشده"}</li>
             ))}</ul>
           </details>
+        </section>
+
+        <section className="panel" aria-labelledby="notification-policy-heading">
+          <div className="panel-title"><h2 id="notification-policy-heading">سیاست ارسال اعلان</h2></div>
+          <div className="notification-checks">
+            {toggles.slice(2).map(([key, label]) => (
+              <label key={key} className="check-field"><input type="checkbox" form="notification-policy-form" checked={policy[key]} onChange={event => setPolicy({ ...policy, [key]: event.target.checked })} />{label}</label>
+            ))}
+          </div>
+          <div className="form-grid">
+            {limits.map(([key, label, min, max]) => (
+              <label className="field" key={key}>{label}<input type="number" form="notification-policy-form" min={min} max={max} required value={policy[key]}
+                onChange={event => setPolicy({ ...policy, [key]: Number(event.target.value) })} /></label>
+            ))}
+          </div>
+          <fieldset>
+            <legend>رویدادهای مشمول پیامک</legend>
+            <div className="notification-checks">
+              {Object.entries(smsEvents).map(([code, label]) => (
+                <label key={code} className="check-field"><input type="checkbox" form="notification-policy-form" checked={policy.smsEvents.includes(code)} onChange={event =>
+                  setPolicy({ ...policy, smsEvents: event.target.checked ? [...policy.smsEvents, code] : policy.smsEvents.filter(value => value !== code) })} />{label}</label>
+              ))}
+            </div>
+          </fieldset>
+          <button type="submit" form="notification-policy-form" className="button" disabled={busy}>ذخیرهٔ سیاست اعلان</button>
+        </section>
+
+        <NotificationDevices admin />
+
+        <section className="panel" aria-labelledby="notification-sms-test-heading">
+          <div className="panel-title"><h2 id="notification-sms-test-heading">ارسال آزمایشی ملی‌پیامک</h2></div>
+          <p>مقصد آزمون شمارهٔ تأییدشدهٔ مدیر است.</p>
+          {result.verifiedAdminPhone && <p><bdi>{result.verifiedAdminPhone}</bdi></p>}
+          {!smsTestAvailable && <p className="notice">مجوز آزمون، پیکربندی ملی‌پیامک و شمارهٔ تأییدشده را بررسی کنید.</p>}
+          {smsTestAvailable && (!result.policy.smsEnabled || !result.policy.adminPhone) && <p className="notice">سیاست پیامک و شمارهٔ آزمایشی تأییدشده را ذخیره کنید.</p>}
+          {smsTestAvailable && <>
+            <label className="field" htmlFor="notification-test-order">
+              <span id="notification-test-order-label">سفارش آزمایشی</span>
+              <select id="notification-test-order" aria-labelledby="notification-test-order-label" value={selectedId}
+                disabled={!testOrders?.length || smsTest.blocked || orderError} onChange={event => setSelectedId(event.target.value)}>
+                <option value="">انتخاب کد پیگیری سفارش</option>
+                {testOrders?.map(order => <option key={order.id} value={order.id}>{order.code}</option>)}
+              </select>
+            </label>
+            {orderError ? <p className="error-message" role="alert">خواندن سفارش‌های آزمایشی انجام نشد. <button className="text-link" type="button" onClick={() => setOrderLoad(value => value + 1)}>تلاش دوباره</button></p>
+              : !testOrders ? <p role="status">در حال دریافت سفارش‌های آزمایشی…</p>
+                : !testOrders.length ? <p className="notice">سفارش دارای عنوان آزمایشی در این دیتابیس پیدا نشد.</p> : null}
+            {selectedOrder && <p>کد پیگیری <bdi>{selectedOrder.code}</bdi></p>}
+          </>}
+          <button type="button" className="button" aria-describedby="notification-sms-test-feedback"
+            disabled={busy || smsTest.blocked || !smsTestAvailable || !result.policy.smsEnabled || !result.policy.adminPhone || !selectedOrder || orderError}
+            onClick={() => selectedOrder && void smsTest.send({ orderId: selectedOrder.id })}>ارسال پیامک آزمایشی</button>
+          <NotificationTestFeedback id="notification-sms-test-feedback" test={smsTest} />
+          <p className="notification-last-test">آخرین تلاش ارسال {lastSmsTestAt ? notificationTime(lastSmsTestAt) : "ثبت نشده"}</p>
         </section>
 
         <section className="panel" aria-labelledby="notification-report-heading">
