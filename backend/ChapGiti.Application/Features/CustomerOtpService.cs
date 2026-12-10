@@ -47,7 +47,7 @@ public sealed class CustomerOtpService(
                 throw recoveryError;
             if (purpose == "register" && account != null)
                 throw new UseCaseException(ErrorKind.Conflict, "این شماره قبلاً ثبت‌نام کرده است. با رمز عبور وارد شوید.");
-            if (!bypass && !sender.Available)
+            if (!bypass && (!sender.RecipientAllowed(phone) || !sender.Available))
                 throw CustomerOtpErrors.DeliveryFailed();
             var latest = await challenges.Latest(phone);
             if (latest != null && latest.CreatedAt + OtpPolicy.ResendSeconds * 1000L > now)

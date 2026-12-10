@@ -8,20 +8,18 @@ public sealed class OtpCodeProtector(MelipayamakOtpOptions options) : IOtpCodePr
 {
     public string Hash(string challengeId, string phone, string purpose, string code)
     {
-        if (!options.Available)
-            throw new InvalidOperationException("OTP is not configured.");
-        // Domain separation: the high-entropy console credential also protects short codes at rest.
-        var key = HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.ApiKey), Encoding.UTF8.GetBytes("ChapGiti.OTP.v1"));
-        return Convert.ToHexStringLower(HMACSHA256.HashData(key,
-            Encoding.UTF8.GetBytes(challengeId + "|" + phone + "|" + purpose + "|" + code)));
+        var key = options.ProtectionKey(phone) ?? throw new InvalidOperationException("OTP is not configured for this recipient.");
+        return Digest(key, challengeId, phone, purpose, code);
     }
 
     public bool Matches(string expectedHash, string challengeId, string phone, string purpose, string code)
     {
-        if (!options.Available || expectedHash.Length != 64)
-            return false;
+        if (expectedHash.Length != 64 || options.ProtectionKey(phone) is not { } key) return false;
         return CryptographicOperations.FixedTimeEquals(
             Encoding.ASCII.GetBytes(expectedHash),
-            Encoding.ASCII.GetBytes(Hash(challengeId, phone, purpose, code)));
+            Encoding.ASCII.GetBytes(Digest(key, challengeId, phone, purpose, code)));
     }
+
+    private static string Digest(byte[] key, string challengeId, string phone, string purpose, string code) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(challengeId + "|" + phone + "|" + purpose + "|" + code)));
 }

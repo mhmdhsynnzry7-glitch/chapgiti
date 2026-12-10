@@ -65,8 +65,10 @@ if (args.Contains("--main-development"))
     if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration))
         builder.Configuration["Otp:VerificationEnabled"] = "true";
     var localOtp = new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration, builder.Environment);
-    if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration) && localOtp.Enabled && !localOtp.Available)
-        Console.WriteLine("[LOCAL_OTP] OTP delivery is unavailable. Verify the approved test phone and a newly issued MELIPAYAMAK_CONSOLE_API_KEY.");
+    if (localOtp.UsingLocalKeyTest)
+        Console.WriteLine("[LOCAL_OTP] Owner-authorized key test active for the configured test phone until the requested UTC deadline.");
+    else if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration) && localOtp.Enabled && !localOtp.Available)
+        Console.WriteLine("[LOCAL_OTP] OTP delivery is unavailable. Verify the approved phone and the replacement key or the authorized local test deadline.");
 }
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);

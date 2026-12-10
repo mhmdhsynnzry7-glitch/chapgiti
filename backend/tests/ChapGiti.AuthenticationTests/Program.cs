@@ -49,6 +49,7 @@ await Suite(nameof(CustomerLoginErrorScenarios), () => CustomerLoginErrorScenari
 await Suite(nameof(IndependentAuthenticationScenarios), () => IndependentAuthenticationScenarios.Run(Check));
 await Suite(nameof(OtpSwitchScenarios), () => OtpSwitchScenarios.Run(Check));
 await Suite(nameof(OtpSwitchConfigurationScenarios), () => OtpSwitchConfigurationScenarios.Run(Check));
+await Suite(nameof(LocalOtpKeyTestScenarios), () => LocalOtpKeyTestScenarios.Run(Check));
 await Suite(nameof(OtpSwitchApiScenarios), () => OtpSwitchApiScenarios.Run(Check));
 await Suite(nameof(RealOtpScenarios), () => RealOtpScenarios.Run(Check));
 await Suite(nameof(OtpProviderScenarios), () => OtpProviderScenarios.Run(Check));
