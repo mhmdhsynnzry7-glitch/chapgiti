@@ -27,7 +27,7 @@ export async function uploadFileRequest(url: string, body: File | FormData, prog
     catch { throw new Error("ارتباط هنگام بارگذاری فایل قطع شد. لطفاً دوباره تلاش کنید."); }
     if (!response.ok && !response.headers.get("Content-Type")?.includes("json")) {
       if (response.status === 404 && /\b404\.13\b/.test(await response.clone().text())) {
-        throw new ApiError(413, "UPLOAD_PROXY_LIMIT", "حجم درخواست از سقف بارگذاری عبور کرده است. فایل‌ها را کوچک‌تر کنید یا در چند ارسال مجاز بفرستید.");
+        throw new ApiError(413, "UPLOAD_PROXY_LIMIT", "حجم درخواست از سقف بارگذاری عبور کرده است. حجم فایل‌ها را کاهش دهید یا با پشتیبانی تماس بگیرید.");
       }
       if ([408, 502, 504].includes(response.status)) {
         throw new ApiError(response.status, "UPLOAD_INTERRUPTED", "ارتباط هنگام بارگذاری فایل قطع شد. لطفاً دوباره تلاش کنید.");

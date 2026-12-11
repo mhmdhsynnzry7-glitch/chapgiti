@@ -20,6 +20,7 @@ import { defaultSpec, type PrintSpec } from "@/lib/pricing";
 import OrderTrackingDetails from "./order-tracking-details";
 import { createRequestId } from "@/lib/request-id";
 import { orderServices } from "@/lib/order-requirements";
+import CatalogSelect from "./catalog-select";
 import BookSpecFields from "./book-spec-fields";
 import { detailsFromSpec, withBookDetails } from "@/lib/book-pricing";
 export { api } from "@/lib/api-client";
@@ -36,11 +37,13 @@ import { validatePrintSpec } from "@/lib/print-spec";
 export function PrintFields({
   spec,
   setSpec,
+  service,
 }: {
   spec: PrintSpec;
   setSpec: (spec: PrintSpec) => void;
+  service?: string;
 }) {
-  return <BookSpecFields spec={spec} onChange={setSpec} order />;
+  return <BookSpecFields spec={spec} onChange={setSpec} order service={service} />;
 }
 function QuotePanel({ spec, service }: { spec: PrintSpec; service: string }) {
   const catalog = usePrintCatalog();
@@ -127,10 +130,12 @@ function OrderFormFields({
   const [uploaded, setUploaded] = useState<string[]>([]);
   const [progress,setProgress] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [delivery,setDelivery] = useState("pickup");
+  const [deliveryAddress,setDeliveryAddress] = useState("");
   const [service, setService] = useState(initialService);
   const policies = useApiResource<Record<string,ServiceFilePolicy>>("orders/file-policies",true);
   const policy=policies.data?.[service];
-  const selectionError = policy ? validateSelection(files, {count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions},policy.minimumFiles) : "قوانین فایل در حال دریافت است.";
+  const selectionError = policy ? validateSelection(files, {count:policy.maximumFiles,bytes:policy.maximumFileBytes,extensions:policy.allowedExtensions},policy.minimumFiles,policy.singleArchiveAllowed,policy.maximumTotalBytes) : "قوانین فایل در حال دریافت است.";
   const sending = useRef(false);
   const [title, setTitle] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -146,10 +151,11 @@ function OrderFormFields({
       if (selectionError) throw new Error(selectionError);
       const payload = {
         termsAccepted,
-        deliveryAddress: f.get("deliveryAddress") || "",
+        deliveryAddress: delivery==="shipping" ? deliveryAddress.trim() : "",
         title: f.get("title"),
         notes: f.get("notes") || "",
-        service: f.get("service"),
+        service,
+        deliveryMethod: delivery,
         spec: attachCatalogIds(validatePrintSpec(spec, options), catalog.items),
         idempotencyKey: (requestKey.current ??= createRequestId()),
       };
@@ -245,6 +251,10 @@ function OrderFormFields({
         </div>
         <div className="form-section-label"><span>۱</span> مشخصات درخواست</div>
         <div className="form-grid" style={{ marginBottom: 20 }}>
+          <CatalogSelect label="خدمت مورد نیاز" value={service} disabled={pending}
+            options={Object.entries(policies.data ?? orderServices).map(([value, item]) =>
+              ({value, label: typeof item === "string" ? item : item.label}))}
+            onChange={value => { setService(value); requestKey.current = null; }} />
           <label className="field">
             {service==="booklet-printing" ? "عنوان جزوه" : "عنوان کتاب یا پروژه"}
             <input
@@ -257,24 +267,8 @@ function OrderFormFields({
               placeholder="مثلاً: مجموعه داستان من"
             />
           </label>
-          <label className="field">
-            خدمت مورد نیاز
-            <select
-              name="service"
-              value={service}
-              onChange={(e) => {
-                setService(e.target.value);
-                requestKey.current = null;
-              }}
-            >
-              {Object.entries(policies.data ? Object.fromEntries(Object.entries(policies.data).map(([id,p])=>[id,p.label])) : orderServices).map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field full">آدرس تحویل (اختیاری)<textarea name="deliveryAddress" maxLength={1000} rows={2} placeholder="برای تحویل حضوری می‌توانید این قسمت را خالی بگذارید." /></label>
+
+
         </div>
         <hr className="form-divider" />
         <details className="optional-order-notes"><summary>توضیحات سفارش (اختیاری)</summary>
@@ -293,16 +287,28 @@ function OrderFormFields({
         <div className="form-section-label">
           <span>۲</span> فایل‌های درخواست
         </div>
-        {policy && <p>{service==="book-printing"||service==="booklet-printing" ? "یک تا سه فایل PDF یا Word بارگذاری کنید. فایل Word برای ثبت درخواست کافی است." : policy.minimumFiles===2 ? "حداقل دو و حداکثر سه فایل مرتبط با درخواست خود بارگذاری کنید." : "یک تا سه فایل مرتبط با درخواست خود بارگذاری کنید."}</p>}
-        {policy ? <FilePicker label="فایل‌های درخواست چاپ" disabled={pending} progress={progress} limits={{count:policy.maximumFiles,bytes:policy.maxFileSize,extensions:policy.allowedExtensions}} minimum={policy.minimumFiles} files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
+        {policy && <p className="upload-hint">{policy.maximumFiles===1
+          ? "فایل "+(service==="booklet-printing" ? "جزوه" : "کتاب")+" خود را بارگذاری کنید. فرمت پیشنهادی PDF است. در صورت نیاز می‌توانید از سایر فرمت‌های مجاز یا فایل فشرده ZIP استفاده کنید."
+          : "مدارک موردنیاز این خدمت را بارگذاری کنید: "+policy.requiredDocumentRoles.join("، ")+". "+(policy.singleArchiveAllowed ? "می‌توانید همهٔ مدارک را در یک ZIP بفرستید." : "فایل‌های مرتبط را می‌توانید به‌صورت ZIP ارسال کنید.")}</p>}
+        {policy ? <FilePicker key={service} label="فایل‌های درخواست چاپ" disabled={pending} progress={progress}
+          limits={{count:policy.maximumFiles,bytes:policy.maximumFileBytes,extensions:policy.allowedExtensions}}
+          minimum={policy.minimumFiles} maximumTotalBytes={policy.maximumTotalBytes} preferredExtension={policy.preferredExtension}
+          files={files} onChange={next=>{setFiles(next);requestKey.current=null;setError("");}}/> : <p role="status">{policies.error || "در حال دریافت قوانین بارگذاری…"} {policies.error && <button type="button" onClick={policies.reload}>تلاش دوباره</button>}</p>}
         {files.length>0 && selectionError && policy && <p role="alert">{selectionError}</p>}
         <div className="form-section-label">
           <span>۳</span> مشخصات چاپ
         </div>
-        <PrintFields spec={spec} setSpec={next=>{
+        <PrintFields spec={spec} service={service} setSpec={next=>{
           setSpec(next);
           try {storeRequestSpec(sessionStorage,next);} catch { /* Keep unfinished fields in the form until valid. */ }
         }}/>
+        <div className="form-section-label"><span>۴</span> تحویل و ثبت درخواست</div>
+        <div className="form-grid">
+          <label className="field">روش تحویل<select value={delivery} onChange={event=>setDelivery(event.target.value)}>
+            <option value="pickup">تحویل حضوری</option><option value="shipping">ارسال به نشانی</option>
+          </select></label>
+          {delivery==="shipping" && <label className="field full">آدرس تحویل (اختیاری)<textarea name="deliveryAddress" value={deliveryAddress} onChange={event=>setDeliveryAddress(event.target.value)} maxLength={1000} rows={2}/></label>}
+        </div>
         <label className="check-field" style={{ marginTop: 20 }}>
           <input type="checkbox" required checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} />
           <span>

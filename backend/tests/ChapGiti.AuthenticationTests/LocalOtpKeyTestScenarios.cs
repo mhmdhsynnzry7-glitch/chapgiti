@@ -36,23 +36,27 @@ internal static class LocalOtpKeyTestScenarios
 
             var development = new TestEnvironment { EnvironmentName = "Development" };
             var options = new MelipayamakOtpOptions(configuration, development, reference);
-            check(options.CanSend(phone) && !options.CanSend(otherPhone),
-                "ordinary local Development accepts the current credential only for the approved destination");
+            check(options.CanSend(phone) && options.CanSend(otherPhone) && !options.CanSend("invalid"),
+                "ordinary local OTP accepts valid Iranian mobiles and rejects malformed destinations");
             using var handler = new ProviderHandler { Response = """{"code":"0408","status":"provider test response"}""" };
             using var client = new HttpClient(handler);
             var sender = new MelipayamakOtpSender(client, options, new());
             try
             {
-                await sender.Send(otherPhone);
-                check(false, "unexpected access to the provider from an unapproved destination");
+                await sender.Send("invalid");
+                check(false, "unexpected access to the provider from an invalid destination");
             }
             catch (UseCaseException error)
             {
                 check(error.Kind == ErrorKind.Unavailable && handler.Requests == 0,
-                    "an unapproved phone cannot make any provider request in ordinary local Development");
+                    "an invalid phone cannot make any provider request in ordinary local Development");
             }
             check(await sender.Send(phone) == sampleCode && handler.Requests == 1, "the OTP adapter uses the provider-issued code with no fallback code");
 
+            configuration["NOTIFICATIONS_ALLOW_LIVE_TESTS"]="false";
+            configuration["NOTIFICATIONS_ACCEPTANCE_PHONE"]=null;
+            check(await sender.Send(otherPhone)==sampleCode && handler.Requests==2,
+                "ordinary customer OTP uses the mock Console transport without a test number or manual-send opt-in");
             var protection = new OtpCodeProtector(options);
             var hash = protection.Hash("challenge", phone, "reset", sampleCode);
             check(protection.Matches(hash, "challenge", phone, "reset", sampleCode) &&
@@ -74,9 +78,8 @@ internal static class LocalOtpKeyTestScenarios
             {
                 ("OTP_VERIFICATION_ENABLED", "false"),
                 ("Notifications:VerifiedLocalRuntime", "false"),
-                ("NOTIFICATIONS_ALLOW_LIVE_TESTS", "false"),
-                ("Site:Url", "https://example.test:3000"),
-                ("NOTIFICATIONS_ACCEPTANCE_PHONE", "")
+                ("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY", "false"),
+                ("Site:Url", "https://example.test:3000")
             })
             {
                 var original = configuration[setting];

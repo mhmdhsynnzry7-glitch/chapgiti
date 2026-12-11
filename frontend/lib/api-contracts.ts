@@ -11,7 +11,7 @@ export type OrderSummary = OrderReceipt & {
 };
 export type PrintOrder = OrderSummary & {
   workflow_version?: number; information_request?: string | null; information_requires_file?: boolean;
-  email: string; service: string; spec: Omit<PrintSpec, "quantity" | "pages"> & { quantity?: number; pages?: number; primaryFileId?: string; customerNotes?: string; deliveryAddress?: string; requestRevision?: number; manualEstimate?: boolean; priceBreakdown?: Partial<Record<"print" | "binding" | "cover" | "extras" | "setup" | "discountAmount" | "total", number>> }; version: number;
+  email: string; service: string; spec: Omit<PrintSpec, "quantity" | "pages"> & { quantity?: number; pages?: number; primaryFileId?: string; customerNotes?: string; deliveryAddress?: string; deliveryMethod?: "pickup" | "shipping"; requestRevision?: number; manualEstimate?: boolean; priceBreakdown?: Partial<Record<"print" | "binding" | "cover" | "extras" | "setup" | "discountAmount" | "total", number>> }; version: number;
   admin_notes: string; updated_at: string; approved_file_id?: string | null;
 };
 export type OrderEvent = { id: string; status: string; note: string; actor?: string | null; created_at: string };
@@ -31,7 +31,7 @@ export type OrderDetail = { order: PrintOrder; files: OrderFile[]; events: Order
 export type CustomerOrderSummary = Pick<OrderSummary, "attention" | "id" | "code" | "title" | "status" | "estimate" | "final_price" | "created_at"> & { quote_amount?: number | null; quote_revision?: number; information_request?: string | null; service?: string; updated_at?: string };
 export type CustomerOrderPage = { items: CustomerOrderSummary[]; total: number; page: number; pageSize: number };
 export type OrderQuote = { id: string; order_id: string; revision: number; amount_toman: number; scope_text: string; delivery_terms: string; exclusions_text: string; state: string; sent_at: string; accepted_at?: string | null; decided_at?: string | null; decision_reason?: string; version: number };
-export type TrackingResult = OrderAttention & { maxFileSize?:number; openTicketId?: string | null; requiresBinding?: boolean; order: CustomerOrderSummary & { version?: number; workflow_version?: number; information_request?: string | null; information_requires_file?: boolean }; events: (Pick<OrderEvent, "status" | "note" | "created_at"> & {actor_role?:"customer"|"admin"|"system"})[]; specification?: Partial<PrintSpec> & { customerNotes?: string; deliveryAddress?: string; requestRevision?: number; manualEstimate?: boolean; requiresPdf?: boolean }; files?: OrderFile[]; quotesAvailable?: boolean; quotes?: OrderQuote[] };
+export type TrackingResult = OrderAttention & { maxFileSize?:number; openTicketId?: string | null; requiresBinding?: boolean; order: CustomerOrderSummary & { version?: number; workflow_version?: number; information_request?: string | null; information_requires_file?: boolean }; events: (Pick<OrderEvent, "status" | "note" | "created_at"> & {actor_role?:"customer"|"admin"|"system"})[]; specification?: Partial<PrintSpec> & { customerNotes?: string; deliveryAddress?: string; deliveryMethod?: "pickup" | "shipping"; requestRevision?: number; manualEstimate?: boolean; requiresPdf?: boolean }; files?: OrderFile[]; quotesAvailable?: boolean; quotes?: OrderQuote[] };
 export type OverviewResult = {
   summary: { total: number; value: number; customers: number };
   counts: { status: string; count: number }[];

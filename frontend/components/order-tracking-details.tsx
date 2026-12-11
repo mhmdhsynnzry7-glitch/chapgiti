@@ -123,7 +123,8 @@ export default function OrderTrackingDetails({
               spec={result.specification as PrintSpec}
             />
           )}
-          <p>آدرس تحویل · {result.specification.deliveryAddress || "ثبت نشده"}</p>
+          {result.specification.deliveryMethod && <p>روش تحویل · {result.specification.deliveryMethod === "pickup" ? "تحویل حضوری" : "ارسال به نشانی"}</p>}
+          {result.specification.deliveryMethod !== "pickup" && <p>آدرس تحویل · {result.specification.deliveryAddress || "ثبت نشده"}</p>}
           {order.version && <EditOrderRequest key={order.version} id={order.id} status={order.status} title={order.title} version={order.version} address={result.specification.deliveryAddress} notes={result.specification.customerNotes}/>}
           {result.specification.customerNotes && (
             <p>{result.specification.customerNotes}</p>

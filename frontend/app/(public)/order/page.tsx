@@ -3,6 +3,7 @@ import { PrintCatalogProvider } from "@/components/print-catalog-provider";
 import PageIntro from "@/components/page-intro";
 import { OrderForm } from "@/components/forms";
 import { requireCustomerProfile } from "@/lib/customer";
+import { orderServices } from "@/lib/order-requirements";
 import { draftPrintSpecSchema } from "@/lib/print-spec";
 export const metadata = {
   title: "ثبت سفارش چاپ کتاب",
@@ -16,8 +17,8 @@ export default async function Page({
   const p = await searchParams,
     overrides: Partial<PrintSpec> = {},
     query = new URLSearchParams();
-  const initialService = p.service === "booklet-printing" ? "booklet-printing" : "book-printing";
-  if (initialService === "booklet-printing") query.set("service", initialService);
+  const initialService = typeof p.service === "string" && Object.hasOwn(orderServices, p.service) ? p.service : "book-printing";
+  if (initialService !== "book-printing") query.set("service", initialService);
   let initialSpec: PrintSpec | undefined;
   if (
     typeof p.size === "string" &&

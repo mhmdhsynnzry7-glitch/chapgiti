@@ -16,6 +16,7 @@ internal static class ServiceUploadChecks
             foreach(var part in parts){using var writer=new StreamWriter(zip.CreateEntry(part.Name).Open(),new UTF8Encoding(false));writer.Write(part.Body);}
         return bytes.ToArray();
     }
+    internal static byte[] SourceArchive() => Zip(("brief.txt","sample"),("content.txt","sample"));
     internal static byte[] WordXml()=>Zip(
         ("[Content_Types].xml","<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Override PartName='/word/document.xml' ContentType='application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'/></Types>"),
         ("_rels/.rels","<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' Target='word/document.xml'/></Relationships>"),
@@ -43,6 +44,29 @@ internal static class ServiceUploadChecks
         var bytes=new byte[43];"8BPS"u8.CopyTo(bytes);bytes[5]=1;bytes[13]=3;bytes[17]=1;bytes[21]=1;bytes[23]=8;bytes[25]=3;
         return bytes;
     }
+    private static async Task<(int Status,JsonObject Body)> Submit(Action<bool,string> check, HttpClient owner, string service,int expected,params (string Name,byte[] Data)[] files)
+    {
+        using var form=new MultipartFormDataContent();
+        form.Add(JsonContent.Create(new{idempotencyKey=Guid.NewGuid(),service,title="جزوهٔ واحد آزمون",deliveryAddress="نشانی مصنوعی آزمون",deliveryMethod="shipping",termsAccepted=true,
+            spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}}),"payload");
+        foreach(var file in files){
+            var bytes=new ByteArrayContent(file.Data);
+            // Some clients identify valid OOXML attachments as a generic Office document.
+            bytes.Headers.ContentType=new(Path.GetExtension(file.Name)==".docx" ? "application/x-office-document" : PrivateDocumentFormat.Types[Path.GetExtension(file.Name)]);
+            form.Add(bytes,"file",file.Name);
+        }
+        using var response=await owner.PostAsync("/api/orders",form);
+        var body=await response.Content.ReadFromJsonAsync<JsonObject>();
+        check((int)response.StatusCode==expected,$"{service} intake with {files.Length} files -> {expected} (actual {(int)response.StatusCode}, {body?["code"]})");
+        return ((int)response.StatusCode,body!);
+    }
+    public static async Task VerifySingleFilePolicies(Action<bool,string> check, HttpClient client, byte[] pdf)
+    {
+        foreach (var service in new[] {"book-printing","booklet-printing"})
+            await Submit(check,client,service,400,("one.pdf",pdf),("two.pdf",pdf));
+        await Submit(check,client,"page-layout",201,("layout.zip",Zip(("brief.txt","sample"),("content.txt","sample"))));
+    }
+
     public static async Task Run(Action<bool,string> check,HttpClient owner,HttpClient admin,HttpClient other,HttpClient guest,byte[] pdf,bool allServices=true)
     {
         var docx=WordXml();var doc=LegacyWord();var psd=Psd();var zip=Zip(("brief.txt","نمونه"));
@@ -54,27 +78,25 @@ internal static class ServiceUploadChecks
         check(!PrivateDocumentFormat.IsValid(Zip(("oversized.txt",new string('x',2*1024*1024))),".zip"),"archive expansion limit enforced");
         check(PrivateDocumentFormat.MatchesDeclaration(".docx","application/zip") && PrivateDocumentFormat.IsValid(docx,".docx"),
             "Word packages identified as ZIP by a browser retain their verified DOCX type");
+        using var anonymousPolicies = await guest.GetAsync("/api/orders/file-policies");
+        check((int)anonymousPolicies.StatusCode == 401, "anonymous intake policy request requires a customer session");
         var policies=await owner.GetFromJsonAsync<JsonObject>("/api/orders/file-policies");
         check(policies?["booklet-printing"]?["minimumFiles"]?.GetValue<int>()==1 && policies["page-layout"]?["minimumFiles"]?.GetValue<int>()==2,"public intake contract reflects distinct service requirements");
-        async Task<(int Status,JsonObject Body)> Send(string service,int expected,params (string Name,byte[] Data)[] files)
+        foreach (var (service, value) in policies!)
         {
-            using var form=new MultipartFormDataContent();
-            form.Add(JsonContent.Create(new{idempotencyKey=Guid.NewGuid(),service,title="جزوهٔ واحد آزمون",deliveryAddress="نشانی مصنوعی آزمون",termsAccepted=true,
-                spec=new{pages=120,quantity=1,size="raghi",paper="white",color="bw",binding="soft"}}),"payload");
-            foreach(var file in files){
-                var bytes=new ByteArrayContent(file.Data);
-                // Some clients identify valid OOXML attachments as a generic Office document.
-                bytes.Headers.ContentType=new(Path.GetExtension(file.Name)==".docx" ? "application/x-office-document" : PrivateDocumentFormat.Types[Path.GetExtension(file.Name)]);
-                form.Add(bytes,"file",file.Name);
-            }
-            using var response=await owner.PostAsync("/api/orders",form);
-            var body=await response.Content.ReadFromJsonAsync<JsonObject>();
-            check((int)response.StatusCode==expected,$"{service} intake with {files.Length} files -> {expected} (actual {(int)response.StatusCode}, {body?["code"]})");
-            return ((int)response.StatusCode,body!);
+            var single = service is "book-printing" or "booklet-printing";
+            check(value!["maximumFiles"]!.GetValue<int>() == (single ? 1 : 3) &&
+                value["maximumTotalBytes"]!.GetValue<long>() == (single ? 1L : 3L) * value["maxFileSize"]!.GetValue<int>() &&
+                value["maximumFileBytes"]!.GetValue<int>() == 104857600 &&
+                value["finalProductionRequirements"]!.AsArray().Single()!.ToString() == ".pdf" &&
+                value["preferredExtension"]!.ToString() == ".pdf" && value["serviceCode"]!.ToString() == service,
+                "catalog policy exposes authoritative count, total and preferred format for " + service);
         }
+        Task<(int Status,JsonObject Body)> Send(string service,int expected,params (string Name,byte[] Data)[] files) =>
+            Submit(check,owner,service,expected,files);
         var created=await Send("booklet-printing",201,("جزوه.docx",docx));var id=created.Body["id"]!.ToString();
         var detail=(await owner.GetFromJsonAsync<JsonObject>("/api/customer/orders/"+id))!;
-        check(detail["specification"]?["deliveryAddress"]?.ToString()=="نشانی مصنوعی آزمون" && detail["approvedFileId"]==null,"order retains its own address and Word is not approved for production");
+        check(detail["specification"]?["deliveryAddress"]?.ToString()=="نشانی مصنوعی آزمون" && detail["specification"]?["deliveryMethod"]?.ToString()=="shipping" && detail["approvedFileId"]==null,"order retains its own address and Word is not approved for production");
         var fileId=detail["files"]![0]!["id"]!.ToString();
         foreach(var (client,url,status) in new[]{(owner,"customer",200),(admin,"admin",200),(other,"customer",404),(guest,"admin",401)}){
             using var response=await client.GetAsync("/api/"+url+"/files/"+fileId+"?preview=true");
@@ -123,7 +145,7 @@ internal static class ServiceUploadChecks
         await SendOffer();check(await Decide(await Offer(),await CurrentVersion())==200,"customer can accept the renewed offer");
         using(var closed=await owner.PatchAsJsonAsync("/api/customer/orders/"+editable+"/request",new{title="پس از پذیرش",notes="",deliveryAddress="",version=await CurrentVersion()}))
             check((int)closed.StatusCode==409,"direct request editing closes after customer approval");
-        await Send("book-printing",201,("one.pdf",pdf),("two.doc",doc),("three.docx",docx));
+        await Send("publishing",201,("one.pdf",pdf),("two.doc",doc),("three.docx",docx));
         await Send("page-layout",400,("text.docx",docx));
         await Send("page-layout",201,("text.docx",docx),("cover.psd",psd));
         await Send("page-layout",201,("text.docx",docx),("cover.psd",psd),("materials.zip",zip));

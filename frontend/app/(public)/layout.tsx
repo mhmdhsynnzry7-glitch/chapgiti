@@ -1,3 +1,4 @@
+import NotificationDevices from "@/components/notification-devices";
 import Header from "@/components/header";
 import Footer from "@/components/footer";
 import { siteSettings } from "@/lib/server";
@@ -21,5 +22,5 @@ export default async function PublicLayout({
       <Footer site={site} />
     </div>
   );
-  return customerIsReady(customer) ? <NotificationProvider key={customer.id} scope="customer">{content}</NotificationProvider> : content;
+  return customerIsReady(customer) ? <NotificationProvider key={customer.id} scope="customer">{content}<NotificationDevices customerId={customer.id}/></NotificationProvider> : content;
 }

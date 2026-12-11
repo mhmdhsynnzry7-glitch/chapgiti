@@ -14,7 +14,7 @@ public sealed record TicketAttachmentPolicy(int MaxFiles = 3, int MaxBytes = Pri
         if (uploads.Count > MaxFiles)
             throw new UseCaseException(ErrorKind.Invalid,"در هر ارسال می‌توانید حداکثر "+Persian(MaxFiles)+" فایل بارگذاری کنید.", code:"TICKET_ATTACHMENT_COUNT");
         if (uploads.All(u=>u.Length.HasValue) && uploads.Sum(u=>(decimal)u.Length!.Value) > (long)MaxFiles * MaxBytes)
-            throw new UseCaseException(ErrorKind.TooLarge,"مجموع حجم فایل‌های انتخاب‌شده بیشتر از "+Persian((long)MaxFiles * MaxBytes / 1048576)+" مگابایت است. مدارک را در چند ارسال مجاز بارگذاری کنید.",code:"UPLOAD_TOTAL_TOO_LARGE");
+            throw new UseCaseException(ErrorKind.TooLarge,"مجموع حجم فایل‌های انتخاب‌شده بیشتر از "+Persian((long)MaxFiles * MaxBytes / 1048576)+" مگابایت است. حجم مدارک را کاهش دهید یا با پشتیبانی تماس بگیرید.",code:"UPLOAD_TOTAL_TOO_LARGE");
         var files = new List<TicketUpload>();
         foreach (var upload in uploads)
         {
@@ -22,7 +22,7 @@ public sealed record TicketAttachmentPolicy(int MaxFiles = 3, int MaxBytes = Pri
             if(name.Length is 0 or >160 || name.Any(c => char.IsControl(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format && c!='\u200c' || "<>:/\\|\"?*".Contains(c)))
                 throw new UseCaseException(ErrorKind.Invalid,"نام پیوست معتبر نیست.",code:"TICKET_ATTACHMENT_NAME");
             if (upload.Length is long length && length > MaxBytes)
-                throw new UseCaseException(ErrorKind.TooLarge,"حجم فایل «"+name+"» "+Persian(length)+" بایت است. حداکثر حجم مجاز هر فایل "+Persian(MaxBytes/1048576)+" مگابایت است. فایل را فشرده کنید یا آن را به چند فایل کوچک‌تر تقسیم کنید.",code:"TICKET_ATTACHMENT_TOO_LARGE");
+                throw new UseCaseException(ErrorKind.TooLarge,"حجم فایل انتخاب‌شده بیش از حد مجاز است. حداکثر حجم هر فایل "+Persian(MaxBytes/1048576)+" مگابایت است. لطفاً فایل را فشرده کرده و با فرمت ZIP ارسال کنید. اگر همچنان حجم آن زیاد است، با پشتیبانی تماس بگیرید.",code:"TICKET_ATTACHMENT_TOO_LARGE");
             byte[] bytes;
             try { bytes = await upload.Read(MaxBytes); }
             catch (UseCaseException e) when(e.Kind==ErrorKind.TooLarge) { throw new UseCaseException(ErrorKind.TooLarge,"حجم پیوست بیش از حد مجاز است.",code:"TICKET_ATTACHMENT_TOO_LARGE"); }

@@ -9,4 +9,16 @@ export function orderServiceLabel(code?: string) {
     ? orderServices[code as keyof typeof orderServices] : "خدمت ثبت‌شده ناشناخته است";
 }
 
-export type ServiceFilePolicy = {label:string; allowedExtensions:string[]; minimumFiles:number; maximumFiles:number; maxFileSize:number; finalProductionFileRequirements:string[]};
+export type ServiceFilePolicy = {
+  serviceCode: string;
+  label: string;
+  allowedExtensions: string[];
+  preferredExtension: string;
+  minimumFiles: number;
+  maximumFiles: number;
+  maximumFileBytes: number;
+  maximumTotalBytes: number;
+  requiredDocumentRoles: string[];
+  singleArchiveAllowed: boolean;
+  finalProductionRequirements: string[];
+};

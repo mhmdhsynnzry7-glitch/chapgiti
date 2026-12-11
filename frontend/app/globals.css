@@ -3111,3 +3111,31 @@ td button.link-button {
 .delivery-conditions dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .delivery-conditions .button { justify-self: start; max-width: 100%; white-space: normal; }
 .delivery-conditions a { text-decoration: underline; overflow-wrap: anywhere; }
+
+.push-invitation { color: var(--ink, #173848); max-width: 32rem; margin-inline: auto; overflow-wrap: anywhere; }
+.push-invitation .form-grid { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.push-invitation .form-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.push-benefits { padding-inline-start: 1.25rem; line-height: 1.85; }
+.notification-open strong svg { vertical-align: middle; margin-inline-end: .3rem; }
+
+.customer-notice-toast { position: fixed; inset-inline-end: 1rem; bottom: max(1rem,env(safe-area-inset-bottom)); z-index: 45;
+  display: flex; align-items: center; gap: .65rem; max-width: calc(100vw - 2rem); padding: .65rem .85rem;
+  color: #fff; background: #193e50; border-radius: .75rem; box-shadow: 0 4px 20px #17394a30; }
+.customer-notice-toast button { color: inherit; background: transparent; padding: .45rem; }
+.spec-group > summary:not([hidden]) { cursor: pointer; padding: .6rem 0; }
+@media (max-width: 640px) { .customer-notice-toast { top: max(.75rem,env(safe-area-inset-top)); bottom: auto; } }
+@media (prefers-reduced-motion: no-preference) { .push-invitation { animation: push-invite-in .18s ease-out; } }
+@keyframes push-invite-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+dialog.customer-push-dialog { width: min(28rem, calc(100vw - 24px)); padding: clamp(1rem, 3vw, 1.5rem); box-shadow: 0 16px 70px #112c4630; }
+.customer-push-dialog header button { border: 0; border-radius: 50%; width: 2.25rem; height: 2.25rem; font-size: 1.2rem; background: #edf2f2; color: #173848; cursor: pointer; }
+.push-brand { display: flex; align-items: center; gap: .75rem; color: #bd4d27; margin-block: .65rem; }
+.push-invitation p, .push-invitation ul { margin-block: 0; }
+.push-invitation .form-grid { align-items: start; }
+.push-invitation .form-actions { margin-block: .35rem; }
+.push-invitation .button { padding: .65rem 1rem; border-radius: .6rem; font: inherit; font-weight: 650; }
+.push-invitation .button:not(.button-outline) { background: #ae4024; color: #fff; border: 1px solid #ae4024; }
+.push-invitation .button-outline { border: 1px solid #abbaaf; background: white; color: #193e50; }
+.push-invitation .button:disabled { opacity: .65; }
+.push-invitation .quote-row { color: #294858; border-color: #d3ddde; display: flex; flex-wrap: wrap; gap: .5rem; }
+.push-invitation .quote-row span { color: inherit; }

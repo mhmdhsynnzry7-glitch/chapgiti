@@ -43,7 +43,7 @@ public enum DeliveryOutcome
 }
 
 public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Receipt = null, string? ErrorCode = null);
-public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId, OrderSms? Sms = null, Guid? ApprovedSubscriber = null);
+public sealed record DeliveryEnvelope(string Address, string Title, string Body, string Path, string CollapseId, OrderSms? Sms = null, Guid? ApprovedSubscriber = null, string? VerifiedOrderPhone = null);
 
 public interface INotificationTransport
 {

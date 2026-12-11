@@ -7,6 +7,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const params = await searchParams, next = safeCustomerNext(params.next);
   const customer = await currentCustomer();
   if (!customer && (await cookies()).has("giti_customer_refresh")) redirect("/session/renew?next=" + encodeURIComponent("/customer/profile?next=" + encodeURIComponent(next)));
-  if (!customer || (!customer.hasAccount && !customer.phoneVerified)) redirect("/customer?change=1&next=" + encodeURIComponent(next));
+  if (!customer) redirect("/customer?next=" + encodeURIComponent("/customer/profile?next=" + encodeURIComponent(next)));
+  if (!customer.hasAccount && !customer.phoneVerified) redirect("/customer?change=1&next=" + encodeURIComponent(next));
   return <div className="container customer-page"><CustomerEntry next={next} customer={customer} /></div>;
 }

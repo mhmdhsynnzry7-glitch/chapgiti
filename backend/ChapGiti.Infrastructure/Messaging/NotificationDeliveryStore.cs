@@ -55,7 +55,8 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
     {
         if (key == "enroll/" + device.Id && !channels.OwnerApprovalRequired)
             return device.SubscriberId; // Existing unexpired enrollment created by an earlier release.
-        var prefix = channels.OwnerApprovalRequired ? OwnerApprovalPrefix : PushPrefix + ProofPrefix;
+        var prefix = channels.OwnerApprovalRequired || key.StartsWith(OwnerApprovalPrefix, StringComparison.Ordinal)
+            ? OwnerApprovalPrefix : PushPrefix + ProofPrefix;
         if (!key.StartsWith(prefix, StringComparison.Ordinal)) return null;
         var address = approval.ReadSubscriber(device.Id, key[prefix.Length..]);
         return address is Guid id && PendingIdentity(device.SessionId, device.BrowserHash, id) == device.SubscriberId ? id : null;
@@ -265,7 +266,7 @@ internal sealed partial class NotificationDeliveryStore(SqlStore db, Notificatio
         {
             if (!channels.Sms)
                 throw new UseCaseException(ErrorKind.Unavailable, "پیکربندی ملی‌پیامک برای آزمون کامل نیست.", code: "NOTIFICATION_TEST_SMS_CONFIG");
-            if (!settings.SmsEnabled || VerifiedAdmin(settings) is not string phone || !channels.CanSendPhone(phone))
+            if (!settings.SmsEnabled || VerifiedAdmin(settings) is not string phone || !channels.CanTestPhone(phone))
                 throw new UseCaseException(ErrorKind.Unavailable, "سیاست پیامک را فعال کنید و شمارهٔ آزمایشی تأییدشدهٔ مدیر را ذخیره کنید.", code: "NOTIFICATION_TEST_SMS_DESTINATION");
             if (await VerifiedTestOrderCode(orderId) == null)
                 throw new UseCaseException(ErrorKind.Unavailable, "کد پیگیری سفارش آزمایشی در این دیتابیس پیدا نشد.", code: "NOTIFICATION_TEST_ORDER_UNAVAILABLE");

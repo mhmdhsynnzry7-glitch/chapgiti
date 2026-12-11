@@ -95,9 +95,11 @@ function readSubscriber(sdk: PushfaSdk): Promise<string | null> {
     const settle = (id: string | null) => {
       window.removeEventListener("pushfaSubscriberId", finish);
       window.clearTimeout(timer);
+      window.clearInterval(poll);
       resolve(id);
     };
     const timer = window.setTimeout(() => settle(sdk.getSubscriberId()), 10000);
+    const poll = window.setInterval(finish, 250);
     window.addEventListener("pushfaSubscriberId", finish);
     finish();
   });
@@ -106,9 +108,21 @@ function readSubscriber(sdk: PushfaSdk): Promise<string | null> {
 export async function consentToPush() {
   const sdk = preparedSdk;
   if (!sdk) throw new Error("ابتدا اتصال مرورگر را آماده کنید.");
+  if (Notification.permission === "denied")
+    throw new Error("مجوز اعلان مسدود است. در تنظیمات این سایت در مرورگر، اجازهٔ اعلان را فعال کنید.");
+  // Call the SDK in the click handler's activation window, before any asynchronous browser checks.
   const token = await sdk.requestPermission();
-  if (!token || Notification.permission !== "granted")
-    throw new Error("اعلان فعال نشد. می‌توانید استفاده از سایت را ادامه دهید.");
+  if (Notification.permission !== "granted")
+    throw new Error("اعلان فعال نشد. اجازهٔ اعلان را در تنظیمات این سایت در مرورگر بررسی کنید.");
+  if (!token) {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    const matching = registrations.filter(registration => registration.active &&
+      matchesPushfaWorker(registration.active.scriptURL, location.origin, preparedKey ?? null));
+    const subscriptions = await Promise.all(matching.map(registration => registration.pushManager.getSubscription()));
+    if (!subscriptions.some(subscription => subscription &&
+      (subscription.expirationTime == null || subscription.expirationTime > Date.now())))
+      throw new Error("مجوز اعلان داده شده، اما اشتراک فعال این سرویس در مرورگر پیدا نشد. دوباره تلاش کنید.");
+  }
   const id = await readSubscriber(sdk);
   if (!id) throw new Error("شناسهٔ دستگاه هنوز از سرویس اعلان دریافت نشده است. دوباره تلاش کنید.");
   return id;

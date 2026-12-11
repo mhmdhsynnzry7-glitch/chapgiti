@@ -15,7 +15,7 @@ public static class NotificationAcceptance
 
     public static bool LocalLiveRequested(IConfiguration config) =>
         string.Equals(config["NOTIFICATIONS_PROVIDER_MODE"]?.Trim(), "Live", StringComparison.OrdinalIgnoreCase) &&
-        config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY") && config.GetValue<bool>("NOTIFICATIONS_ALLOW_LIVE_TESTS");
+        config.GetValue<bool>("NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY");
 
     public static bool LocalLiveAllowed(IConfiguration config, IHostEnvironment? env) =>
         VerifiedLocal(config, env) && LocalLiveRequested(config) &&

@@ -89,6 +89,10 @@ internal sealed class TestApiHost : IAsyncDisposable
 
         if(browser)
         {
+            app.MapGet("/__test/intake-samples", () => new {
+                zip = ChapGiti.Acceptance.ServiceUploadChecks.SourceArchive(),
+                docx = ChapGiti.Acceptance.ServiceUploadChecks.WordXml()
+            });
             f.Store.LegacyAdmins["second.browser@example.test"]=f.Store.LegacyAdmins[AuthFixture.AdminEmail];
             for(var n=0;n<21;n++)
             {

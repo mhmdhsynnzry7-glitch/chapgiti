@@ -66,9 +66,9 @@ if (args.Contains("--main-development"))
         builder.Configuration["Otp:VerificationEnabled"] = "true";
     var localOtp = new ChapGiti.Infrastructure.Messaging.MelipayamakOtpOptions(builder.Configuration, builder.Environment);
     if (localOtp.Available)
-        Console.WriteLine("[LOCAL_OTP] OTP configured for the approved test phone.");
+        Console.WriteLine("[LOCAL_OTP] Console OTP is configured for customer verification.");
     else if (ChapGiti.Infrastructure.Messaging.NotificationAcceptance.LocalLiveRequested(builder.Configuration) && localOtp.Enabled)
-        Console.WriteLine("[LOCAL_OTP] OTP delivery is unavailable. Verify the approved phone, real OTP verification and Console OTP configuration.");
+        Console.WriteLine("[LOCAL_OTP] OTP delivery is unavailable. Verify the local delivery mode, real OTP verification and Console OTP configuration.");
 }
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping);

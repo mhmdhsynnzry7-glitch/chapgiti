@@ -40,9 +40,9 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await customer.goto(base + "/");
     check(await customer.locator(".notification-bell").count() === 0, "guest header does not fabricate a customer notification inbox");
     await customer.goto(base + "/account/notifications"); await customer.locator("input[name=phone]").waitFor();
-    check(new URL(customer.url()).searchParams.get("next") === "/account", "notification page requires customer login and preserves its safe return route");
+    check(new URL(customer.url()).searchParams.get("next") === "/account/notifications", "notification page requires customer login and preserves its safe return route");
     await customer.locator("input[name=phone]").fill(customerPhone); await customer.locator("input[name=password]").fill(password);
-    await customer.locator("form").getByRole("button", { name: "ورود", exact: true }).click(); await customer.waitForURL("**/account"); await ready(customer);
+    await customer.locator("form").getByRole("button", { name: "ورود", exact: true }).click(); await customer.waitForURL("**/account/notifications"); await customer.getByRole("heading",{name:"اعلان‌های من"}).waitFor(); await ready(customer);
     check(await bell(customer).isVisible(), "authenticated customer header exposes the independent notification bell");
     const empty = async route => route.fulfill({ status: 200, json: { items: [], total: 0, page: 1, pageSize: 20 } });
     await customer.route("**/api/customer/notifications?*", empty); await customer.reload(); await ready(customer);
@@ -97,7 +97,7 @@ export async function notificationChecks({ browser, page: admin, base, check, cu
     await customer.route("**/api/customer/notifications/*/read", failedRead);
     await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-open').click();
     await center(customer).getByRole("alert").waitFor();
-    check(new URL(customer.url()).pathname === "/account" && (await notice(customer, "customer", id, "quote.issued")).readAt === null, "failed read-one cannot navigate or falsely mark the notification read");
+    check(new URL(customer.url()).pathname === "/account/notifications" && (await notice(customer, "customer", id, "quote.issued")).readAt === null, "failed read-one cannot navigate or falsely mark the notification read");
     await customer.unroute("**/api/customer/notifications/*/read", failedRead);
     await center(customer).locator('[data-notification-id="' + quoteNotice.id + '"] .notification-open').click(); await until(() => notice(customer, "customer", id, "quote.issued"), row => !!row.readAt, "read is persisted");
     await customer.waitForURL(base + "/account/orders/" + id);

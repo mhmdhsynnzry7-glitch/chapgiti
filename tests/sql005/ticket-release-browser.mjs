@@ -49,7 +49,7 @@ export async function ticketReleaseBrowser({browser,base,check,artifacts}) {
       try {for (const [files, problem] of [
         [[upload("wrong.txt", png, "text/plain")], "فرمت فایل"],
         [Array.from({length:4}, (_, i) => upload(i+".png",png,"image/png")), "حداکثر ۳ فایل"],
-        [oversized, "حداکثر حجم مجاز"],
+        [oversized, "حداکثر حجم هر فایل ۱۰۰ مگابایت"],
       ]) {
         await input.setInputFiles(files);
         assert((await form.getByRole("alert").innerText()).includes(problem));

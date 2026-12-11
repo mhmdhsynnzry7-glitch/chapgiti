@@ -51,7 +51,8 @@ public sealed class MelipayamakOtpOptions
 
     private bool Local => environment?.IsDevelopment() == true;
     private bool IsolatedAcceptance => NotificationAcceptance.Enabled(environment);
-    public bool RecipientAllowed(string phone) => !(Local || IsolatedAcceptance) || NotificationAcceptance.PhoneAllowed(configuration, phone);
+    public bool RecipientAllowed(string phone) => Regex.IsMatch(phone, @"\A09[0-9]{9}\z") &&
+        (!IsolatedAcceptance || NotificationAcceptance.PhoneAllowed(configuration, phone));
     public bool CanSend(string phone) => RecipientAllowed(phone) && Available;
     public bool Enabled => configuration.GetValue<bool>("Otp:Enabled");
     public string ApiKey => configuration["Otp:ApiKey"]?.Trim() ?? "";
@@ -63,7 +64,6 @@ public sealed class MelipayamakOtpOptions
         if (!Enabled || CodeLength is < 4 or > 10 || !ValidKey(key)) return false;
         if (Local)
             return NotificationAcceptance.LocalLiveAllowed(configuration, environment) &&
-                RecipientAllowed(configuration["NOTIFICATIONS_ACCEPTANCE_PHONE"] ?? "") &&
                 bool.TryParse(configuration["OTP_VERIFICATION_ENABLED"] ?? configuration["Otp:VerificationEnabled"] ?? "true", out var verification) &&
                 verification;
 

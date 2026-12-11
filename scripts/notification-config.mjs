@@ -13,8 +13,7 @@ export function developmentDelivery(env) {
 
 export function wantsLocalLive(env) {
   return env.NOTIFICATIONS_PROVIDER_MODE?.trim().toLowerCase() === "live"
-    && env.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY?.toLowerCase() === "true"
-    && env.NOTIFICATIONS_ALLOW_LIVE_TESTS?.toLowerCase() === "true";
+    && env.NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY?.toLowerCase() === "true";
 }
 
 export function localPushWorkerMatches(root, env) {

@@ -10,7 +10,11 @@ namespace ChapGiti.Api.Controllers;
 public sealed class OrdersController(OrderService orders, OrderSubmissionPolicy requirements) : ApiControllerBase
 {
     [HttpGet("orders/file-policies")]
-    public async Task<IResult> FilePolicies() => Results.Json(await requirements.All());
+    public async Task<IResult> FilePolicies()
+    {
+        await orders.AuthorizeIntake();
+        return Results.Json(await requirements.All());
+    }
 
     [HttpPost("quote")]
     public async Task<IResult> Quote(QuoteRequest body) => Respond(await orders.Quote(body.ToBody()));

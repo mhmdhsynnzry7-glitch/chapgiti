@@ -42,6 +42,9 @@ public sealed class OrderService(
         var service = Input.Text(body, "service", 0, 60, "book-printing");
         var notes = Input.Text(body, "notes", 0, 3000);
         var address = Input.Text(body, "deliveryAddress", 0, 1000);
+        var deliveryMethod = Input.Text(body, "deliveryMethod", 0, 16);
+        if (deliveryMethod is not ("" or "pickup" or "shipping") || (deliveryMethod == "pickup" && address.Length > 0))
+            throw new UseCaseException(ErrorKind.Invalid, "روش تحویل با نشانی درخواست مطابقت ندارد.", code: "ORDER_DELIVERY_METHOD_INVALID");
         var email = Input.Text(body, "email", 0, 254);
         if (email != "" && !Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
             throw new UseCaseException(ErrorKind.Invalid, "ایمیل معتبر نیست.");
@@ -64,6 +67,7 @@ public sealed class OrderService(
         };
         if (prepared.Count > 1)
             fingerprintData["moreFiles"] = System.Text.Json.JsonSerializer.SerializeToNode(prepared.Skip(1).Select(f=>new { f.Name, f.Digest }));
+        if (deliveryMethod.Length > 0) fingerprintData["deliveryMethod"] = deliveryMethod;
         if (address.Length > 0) fingerprintData["deliveryAddress"] = address;
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprintData.ToJsonString())));
         var id = Input.Id(body);
@@ -87,7 +91,7 @@ public sealed class OrderService(
                     throw new UseCaseException(ErrorKind.Conflict, "شناسه درخواست قبلاً استفاده شده است.");
                 return existing;
             }
-            await submission.ValidateNewIntake(service,prepared.Count);
+            await submission.ValidateNewIntake(service, prepared);
             await catalog.LockForSubmission();
             await catalog.ValidateSelections(spec);
             var currentPricing = await catalog.Pricing();
@@ -108,6 +112,7 @@ public sealed class OrderService(
                 saved["manualEstimate"] = true;
                 manualEstimate = true;
             }
+            if (deliveryMethod.Length > 0) saved["deliveryMethod"] = deliveryMethod;
             saved["deliveryAddress"] = address;
             saved["requestRevision"] = 1;
             saved["requiresPdf"] = true; // Final production still requires a reviewed PDF.
@@ -178,6 +183,7 @@ public sealed class OrderService(
             var history=spec["requestEdits"] as JsonArray;
             if(history==null) spec["requestEdits"]=history=new JsonArray();
             history.Add(new JsonObject {["revision"]=revision,["at"]=now,["actor"]=role+":"+actor.Str("id"),["before"]=old,["after"]=updated});
+            if (address.Length > 0 && spec.ContainsKey("deliveryMethod")) spec["deliveryMethod"]="shipping";
             spec["deliveryAddress"]=address; spec["customerNotes"]=notes; spec["requestRevision"]=revision;
             var requiresNewQuote = status == "awaiting_customer_approval";
             if(requiresNewQuote)
@@ -241,7 +247,7 @@ public sealed class OrderService(
         // Historical pricing breakdown and internal/admin fields remain private.
         var saved = JsonNode.Parse(order.Str("spec")) as JsonObject;
         var specification = new JsonObject();
-        foreach (var key in new[] { "pages", "quantity", "size", "paper", "color", "binding", "details", "customerNotes", "requiresPdf", "catalogSnapshot", "deliveryAddress", "requestRevision", "manualEstimate" })
+        foreach (var key in new[] { "pages", "quantity", "size", "paper", "color", "binding", "details", "customerNotes", "requiresPdf", "catalogSnapshot", "deliveryAddress", "deliveryMethod", "requestRevision", "manualEstimate" })
             if (saved?[key] != null)
                 specification[key] = saved[key]!.DeepClone();
         var finalConditions = OrderProductionReadiness.CurrentConditions(order, (await correctionRepository.Corrections(id)).LastOrDefault());

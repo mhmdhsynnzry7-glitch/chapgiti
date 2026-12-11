@@ -13,17 +13,17 @@ export async function orderManagementChecks({page,base,check}) {
   check(await page.locator('link[rel="canonical"]').getAttribute("href")===base+"/services/booklet-printing","booklet has a canonical URL");
   check((await (await page.request.get(base+"/sitemap.xml")).text()).includes("/services/booklet-printing"),"booklet is in the sitemap");
   await page.getByRole("link",{name:"ثبت درخواست چاپ جزوه"}).click();
-  const title=page.locator('input[name="title"]'),service=page.locator('[name="service"]'),address=page.locator('textarea[name="deliveryAddress"]');
-  await title.fill("جزوهٔ نمونهٔ چاپ گیتی");await address.fill("نشانی تحویل آزمایشی");
-  check(await service.inputValue()==="booklet-printing","service CTA opens a booklet request");
+  const title=page.locator('input[name="title"]'),service=page.getByLabel("خدمت مورد نیاز",{exact:true}),address=page.locator('textarea[name="deliveryAddress"]');
+  await title.fill("جزوهٔ نمونهٔ چاپ گیتی");await page.getByLabel("روش تحویل").selectOption("shipping");await address.fill("نشانی تحویل آزمایشی");
+  check((await service.innerText()).includes("چاپ جزوه"),"service CTA opens a booklet request");
   const picker=page.getByLabel("فایل‌های درخواست چاپ",{exact:true});
   await picker.setInputFiles({name:"sample-01.pdf",mimeType:"application/pdf",buffer:pdfFixture()});
   await page.getByText("۱ فایل انتخاب شده").waitFor();
-  await service.selectOption("page-layout");
+  await service.click(); await page.getByRole("option",{name:"چاپ و صفحه‌آرایی"}).click();
   await page.getByRole("alert").filter({hasText:"حداقل ۲ فایل"}).waitFor();
   check(await page.locator(".ticket-file-list li").count()===1,"service change preserves a selected file and explains the new minimum");
   const quoted=page.waitForResponse(r=>r.url().endsWith("/api/quote") && r.request().method()==="POST");
-  await service.selectOption("booklet-printing");
+  await service.click(); await page.getByRole("option",{name:"چاپ جزوه"}).click();
   const estimate=await (await quoted).json();
   const resultCard=page.locator(".quote-panel .price-summary");
   await resultCard.locator("strong").filter({hasText:formatToman(estimate.total)}).waitFor();
@@ -32,7 +32,7 @@ export async function orderManagementChecks({page,base,check}) {
   ]);
   check(!Object.hasOwn(estimate,"setup") && estimate.total===estimate.subtotal-estimate.discountAmount,
     "booklet result keeps all seven rows and the discounted total excludes setup");
-  for(const width of [1440,390]){
+  for(const width of [320,390,768,1024,1440,1920]){
     await page.setViewportSize({width,height:width===390?844:960});
     await page.locator(".ticket-attachments").scrollIntoViewIfNeeded();
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"booklet upload fits RTL viewport "+width);
@@ -68,7 +68,7 @@ export async function orderManagementChecks({page,base,check}) {
   for (const serviceCode of available) {
     const form=new FormData();
     form.set("payload",JSON.stringify({idempotencyKey:crypto.randomUUID(),title:"آزمون تعرفه خدمت",service:serviceCode,spec,termsAccepted:true}));
-    for (const filename of ["primary.pdf","supplement.pdf"]) {
+    for (const filename of (serviceCode==="page-layout" ? ["primary.pdf","supplement.pdf"] : ["primary.pdf"])) {
       form.append("file",new Blob([pdfFixture(filename)],{type:"application/pdf"}),filename);
     }
     const created=await page.request.post(base+"/api/orders",{headers,multipart:form});

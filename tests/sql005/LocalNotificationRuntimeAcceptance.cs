@@ -84,16 +84,14 @@ internal static class LocalNotificationRuntimeAcceptance
             WHERE n.entity_id=@p0 AND n.event_type='order.ready' AND q.ErrorCode='NO_REGISTERED_DEVICE' AND q.Attempts=0
             """, allowedOrder);
         checks.Check(skipped!.Num("n")==1, "missing customer device is diagnosed independently of ready SMS");
-        checks.Check(await worker.ProcessOne(default) && !await worker.ProcessOne(default) && transports.Sms.Messages.Count == 2 &&
-            transports.Sms.Messages.Last().Sms == new OrderSms(OrderSmsTemplate.ORDER_READY, readyCode) &&
-            transports.Sms.Messages.Last().Address == OrderWorkflowFixtures.OtherPhone,
-            "a newly committed, duplicated ready event sends exactly one real-path ready template to the allowlisted phone without a device");
+        checks.Check(await worker.ProcessOne(default) && await worker.ProcessOne(default) && !await worker.ProcessOne(default) &&
+            transports.Sms.Messages.Count == 3 && transports.Sms.Messages.Count(m =>
+                m.Address == OrderWorkflowFixtures.OtherPhone && m.Sms == new OrderSms(OrderSmsTemplate.ORDER_READY, readyCode)) == 1 &&
+            transports.Sms.Messages.Any(m => m.Address == OrderWorkflowFixtures.Phone && m.VerifiedOrderPhone == m.Address),
+            "deduplicated events resolve to each verified order owner independently of the manual phone allowlist");
         var subscriber = Guid.NewGuid();
-        await checks.Request(customer, "POST", "customer/notifications/devices", new { subscriberId = subscriber }, expected:403);
         var candidate = (await checks.Request(admin, "POST", devices, new { subscriberId = subscriber }))["id"]!.ToString();
-        checks.Check(!await worker.ProcessOne(default), "no local proof challenge is dispatched before administrator approval");
-        await checks.Request(admin, "POST", devices + "/" + candidate + "/approve", new {});
-        checks.Check(await worker.ProcessOne(default), "approved local push challenge reaches the mock provider");
+        checks.Check(await worker.ProcessOne(default), "authenticated enrollment sends only a session-bound ownership challenge");
         var proof = Uri.UnescapeDataString(transports.Push.Messages.Single().Path.Split("&proof=")[1]);
         await checks.Request(admin, "POST", devices + "/" + candidate + "/confirm", new { proof });
         await checks.Request(admin, "POST", test, new { channel = "push", deviceId = candidate });
@@ -105,9 +103,7 @@ internal static class LocalNotificationRuntimeAcceptance
         const string customerDevices = "customer/notifications/devices";
         var approvedCustomerSubscriber = Guid.NewGuid();
         var ownDevice = (await checks.Request(allowedCustomer, "POST", customerDevices, new { subscriberId = approvedCustomerSubscriber }))["id"]!.ToString();
-        checks.Check(!await worker.ProcessOne(default), "local customer subscription waits for explicit device approval");
-        await checks.Request(admin, "POST", devices + "/" + ownDevice + "/approve", new {});
-        checks.Check(await worker.ProcessOne(default), "local customer receives the approved device challenge");
+        checks.Check(await worker.ProcessOne(default), "verified customer receives a signed challenge without manual administrator approval");
         var customerProof = Uri.UnescapeDataString(transports.Push.Messages.Last().Path.Split("&proof=")[1]);
         await checks.Request(customer, "POST", customerDevices + "/" + ownDevice + "/confirm", new { proof = customerProof }, expected:400);
         await checks.Request(allowedCustomer, "POST", customerDevices + "/" + ownDevice + "/confirm", new { proof = customerProof });

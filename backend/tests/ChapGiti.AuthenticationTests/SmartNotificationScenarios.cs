@@ -76,11 +76,15 @@ internal static class SmartNotificationScenarios
         check(channels.LocalLive && !channels.Push && channels.Status.AcceptanceProfile, "verified local Development has the manual quota but Push requires secure origin and matching worker");
         config["Site:Url"] = "https://localhost:3000";
         config["Notifications:LocalPushWorkerReady"] = "true";
-        check(channels.Push && channels.OwnerApprovalRequired && !channels.CanSendDevice(new DeliveryEnvelope(
+        check(channels.Push && !channels.OwnerApprovalRequired && !channels.CanSendDevice(new DeliveryEnvelope(
             Guid.NewGuid().ToString(), "fixture", "fixture", "/admin/notification-settings", "fixture")),
             "local Push requires HTTPS and owner proof with an exact approved subscriber");
         config["NOTIFICATIONS_ALLOW_LIVE_TESTS"] = "false";
-        check(!channels.LocalLive && !channels.Push, "turning off manual authorization disables local Live");
+        check(channels.LocalLive && channels.Push && !channels.TestDeliveryAllowed && !channels.CanTestPhone(fixturePhone),
+            "normal signed device and order delivery are independent of manual tests");
+        var otherRecipient = new DeliveryEnvelope("09000000002", "fixture", "fixture", "/account", "fixture");
+        check(!channels.CanDeliverSms(otherRecipient) && channels.CanDeliverSms(otherRecipient with { VerifiedOrderPhone = otherRecipient.Address }),
+            "local transport accepts an order address resolved by the worker, never an arbitrary test destination");
         config["Notifications:VerifiedLocalRuntime"] = "false";
         config["Site:Url"] = "https://example.test";
         config["NOTIFICATIONS_PROVIDER_MODE"] = "Mock";

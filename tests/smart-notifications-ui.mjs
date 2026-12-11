@@ -34,6 +34,18 @@ export async function smartNotificationUi(customer, admin, base, check) {
     if (route.request().method() === "POST") { state.devices=[{id:device,createdAt:new Date().toISOString(),active:false,current:true}]; enrollments++; assert.equal(route.request().postDataJSON().subscriberId,device); }
     return route.fulfill({ json:route.request().method()==="POST"?{id:device}:state });
   });
+  let declinedReads = 0;
+  const ended = route => { declinedReads++; return route.fulfill({status:401,json:{}}); };
+  await customer.route("**/api/customer/notifications/devices", ended);
+  await customer.goto(base+"/contact");
+  await customer.getByRole("main").waitFor();
+  // SignalR stays connected on this page. Wait for the specific reconciliation requests.
+  for (let attempt = 0; declinedReads < 2 && attempt < 75; attempt++)
+    await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(declinedReads, 2, "expected two unauthorized device reads on " + new URL(customer.url()).pathname);
+  check(declinedReads === 2 && new URL(customer.url()).pathname === "/contact",
+    "a background device lookup that remains unauthorized after session reconciliation keeps the public page accessible");
+  await customer.unroute("**/api/customer/notifications/devices",ended);
   let workerMode = "html";
   await customer.route("**/pushfa-messaging-sw.js", route => {
     assert.equal(route.request().method(), "GET");
@@ -57,7 +69,7 @@ export async function smartNotificationUi(customer, admin, base, check) {
             window.fixtureSubscriber = "${device}";
             window.dispatchEvent(new CustomEvent("pushfaSubscriberId"));
           }, 75);
-          return "fixture-token";
+          return window.fixtureExisting ? null : "fixture-token";
         },
         getSubscriberId: () => window.fixtureSubscriber || null
       };` });
@@ -86,9 +98,35 @@ export async function smartNotificationUi(customer, admin, base, check) {
     window.fixtureAllowed=true;
     Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"granted"});
   });
+  await customer.evaluate(()=>{
+    window.fixtureExisting=true;
+    Object.defineProperty(navigator.serviceWorker,"getRegistrations",{configurable:true,value:async()=>[
+      {active:{scriptURL:location.origin+"/pushfa-messaging-sw.js?api_public_key=browser-fixture-public"},
+       pushManager:{getSubscription:async()=>window.fixtureSubscribed?{expirationTime:null}:null}}
+    ]});
+  });
+  await button(customer,"فعال‌سازی اعلان‌ها").click();
+  await customer.getByText("اشتراک فعال این سرویس",{exact:false}).waitFor();
+  check(enrollments===0,"a saved subscriber ID and browser permission without an active subscription cannot enroll");
+  await customer.evaluate(()=>{window.fixtureSubscribed=true;});
   await button(customer,"فعال‌سازی اعلان‌ها").click();
   await customer.getByText("درخواست ثبت شد.", {exact:false}).waitFor();
   await customer.getByText(device.slice(0,12), {exact:true}).waitFor();
+  const dialog=customer.getByRole("dialog",{name:"از سفارش‌هایتان باخبر بمانید"});
+  const legacyState = [...state.devices];
+  state.devices=[]; state.ownerApprovalRequired=false;
+  await customer.evaluate(()=>{for(const key of Object.keys(localStorage)) if(key.startsWith("chap:push-invitation:")) localStorage.removeItem(key);});
+  await customer.reload(); await dialog.waitFor();
+  check(permissionCalls===3,"ordinary customer invitation opens after SDK preparation without requesting native permission");
+  for(const width of [320,390,768,1024,1440,1920]) {
+    await customer.setViewportSize({width,height:900});
+    check(await dialog.evaluate(el=>el.clientWidth>=el.scrollWidth-1 && el.getBoundingClientRect().right<=innerWidth+1),"consent modal fits viewport "+width);
+    if(process.env.CHAP_BROWSER_EVIDENCE) await customer.screenshot({path:process.env.CHAP_BROWSER_EVIDENCE+"/invitation-"+width+".png"});
+  }
+  state.devices=legacyState; state.ownerApprovalRequired=true;
+  await button(customer,"فعلاً نه").click(); await customer.reload();
+  await button(customer,"فعال‌سازی اعلان روی گوشی و مرورگر").waitFor();
+  check(!await dialog.isVisible(),"dismissed invitation stays closed after refresh");
   let approvals = 0, testDeviceReady = false, smsReady = false;
   await admin.route("**/api/admin/notifications/devices", route => route.fulfill({ json:{
     available:false, ownerApprovalRequired:true, testAllowed:testDeviceReady,
@@ -97,7 +135,7 @@ export async function smartNotificationUi(customer, admin, base, check) {
   await admin.route("**/api/admin/notifications/devices/"+device+"/approve", route => {
     assert.equal(route.request().method(),"POST"); approvals++; return route.fulfill({json:{ok:true}});
   });
-  check(enrollments===1 && permissionCalls===2,"granted consent waits for the SDK subscriber and sends only that ID for server-side proof");
+  check(enrollments===1 && permissionCalls===3,"granted consent waits for the SDK subscriber and sends only that ID for server-side proof");
   const policy={pushEnabled:false,smsEnabled:false,orderEnabled:true,supportEnabled:true,waitMinutes:15,dailyPushLimit:500,dailySmsLimit:30,adminPhone:null,smsEvents:[]};
   await admin.route("**/api/admin/notifications/settings", route=>{
     if(route.request().method()==="PUT") saved=route.request().postDataJSON();

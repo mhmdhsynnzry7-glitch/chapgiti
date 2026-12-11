@@ -185,7 +185,9 @@ internal sealed partial class NotificationDeliveryStore
             return await End("INVALID_TARGET");
         if (string.IsNullOrEmpty(address))
             return await End("NO_VERIFIED_DESTINATION");
-        if (job.Channel == "sms" && !channels.CanSendPhone(address))
+        if (channels.LocalLive && job.Channel == "push" && device != null && session != null)
+            approvedSubscriber = pushAddress;
+        if (job.Channel == "sms" && !(job.Purpose == "test" ? channels.CanTestPhone(address) : channels.CanSendPhone(address)))
             return await End("RECIPIENT_NOT_ALLOWED");
         var cap = job.Channel == "push" ? policy.DailyPushLimit : policy.DailySmsLimit;
         if (await db.Context.NotificationOutbox.CountAsync(q => q.Channel == job.Channel && q.StartedAt >= now.Date) >= cap)
@@ -196,7 +198,7 @@ internal sealed partial class NotificationDeliveryStore
         job.StartedAt = now;
         job.DueAt = now.AddMinutes(2);
         await db.Context.SaveChangesAsync();
-        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms, approvedSubscriber), support, orderSms);
+        return new(job.Id, job.ClaimId.Value, job.Channel, null, new(address, title, body, path, job.DeviceId?.ToString("N") + "-" + (notice?.EntityId ?? job.Id.ToString()), sms, approvedSubscriber, orderSms != null ? address : null), support, orderSms);
     });
 
     private async Task<string?> SupportGate(SupportTarget target)
@@ -219,8 +221,8 @@ internal sealed partial class NotificationDeliveryStore
     internal async Task<bool> CanSend(DispatchWork work)
     {
         var reason = work.Support is { } support ? await SupportGate(support)
-            : work.Order is { } order ? await OrderSmsGate(order) : null;
-        if (reason == null && channels.OwnerApprovalRequired && work.Message?.ApprovedSubscriber is Guid subscriber)
+            : work.Order is { } order ? await OrderSmsGate(order, work.Message?.Address) : null;
+        if (reason == null && (channels.LocalLive || channels.OwnerApprovalRequired) && work.Message?.ApprovedSubscriber is Guid subscriber)
         {
             var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
             var valid = await (from job in db.Context.NotificationOutbox
@@ -228,7 +230,7 @@ internal sealed partial class NotificationDeliveryStore
                 join session in db.Context.AuthSessions on device.SessionId equals session.Id
                 where job.Id == work.Id && job.ClaimId == work.Claim && (job.Purpose == "enroll" || device.SubscriberId == subscriber) &&
                     device.RevokedAt == null && session.RevokedAt == null && session.Expires > now &&
-                    ApprovedDevices.Contains(device.Id) && (job.Purpose == "enroll" ? device.VerifiedAt == null : device.VerifiedAt != null)
+                    (!channels.OwnerApprovalRequired || ApprovedDevices.Contains(device.Id)) && (job.Purpose == "enroll" ? device.VerifiedAt == null : device.VerifiedAt != null)
                 select device.Id).AnyAsync();
             if (!valid) reason = "DEVICE_INACTIVE";
         }
@@ -245,12 +247,19 @@ internal sealed partial class NotificationDeliveryStore
         return false;
     }
 
-    private async Task<string?> OrderSmsGate(OrderSmsTarget target)
+    private async Task<string?> OrderSmsGate(OrderSmsTarget target, string? address)
     {
         if (!await db.Context.Orders.AnyAsync(o => o.Id == target.OrderId && o.Version == target.Version))
             return "ORDER_CHANGED";
-        if (target.Purpose != "fallback") return null;
         var notice = await db.Context.Notifications.AsNoTracking().SingleAsync(n => n.Id == target.NotificationId);
+        var verified = notice.RecipientKind == "customer"
+            ? await (from customer in db.Context.CustomerRegistrations
+                     join order in db.Context.Orders on customer.Id equals order.CustomerId
+                     where order.Id == target.OrderId && customer.Id == notice.CustomerId && customer.PhoneVerified
+                     select customer.Phone).SingleOrDefaultAsync()
+            : VerifiedAdmin(await Policy());
+        if (address == null || verified != address) return "RECIPIENT_CHANGED";
+        if (target.Purpose != "fallback") return null;
         if (notice.ReadAt != null) return "ALREADY_READ";
         if (await db.Context.OrderViews.AnyAsync(v => v.OrderId == target.OrderId && v.SeenThroughSequence >= notice.Sequence &&
             (notice.RecipientKind == "admin" ? v.AdminEmail == notice.AdminEmail : v.CustomerId == notice.CustomerId)))

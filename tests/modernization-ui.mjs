@@ -168,6 +168,14 @@ try {
     await login(page,adminPhone); await adminLogin(page,"/admin");
     const {adminV2Checks}=await import("./admin-v2-ui.mjs");
     await adminV2Checks({page,browser,base,apiOrigin,check,control,serverPids:[backend.pid,web.pid],uploadTemp});
+  } else if(process.argv.includes("--customer-intake")) {
+    await login(page,adminPhone);
+    const manager = await browser.newPage();
+    try {
+      await adminLogin(manager,"/admin");
+      const { customerIntakeChecks } = await import("./customer-intake-ui.mjs");
+      await customerIntakeChecks({page,manager,base,apiOrigin,check});
+    } finally { await manager.close(); }
   } else if(process.argv.includes("--order-management")) {
     await login(page,adminPhone);
     const {orderManagementChecks}=await import("./order-management-ui.mjs");

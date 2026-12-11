@@ -6,10 +6,12 @@ export default function EditorDialog({
   title,
   close,
   children,
+  className,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     id = useId();
@@ -22,7 +24,7 @@ export default function EditorDialog({
     <dialog
       ref={ref}
       dir="rtl"
-      className={styles.dialog}
+      className={[styles.dialog,className].filter(Boolean).join(" ")}
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();

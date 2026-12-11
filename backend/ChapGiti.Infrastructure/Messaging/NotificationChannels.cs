@@ -12,8 +12,13 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
     public bool LocalRuntime => NotificationAcceptance.VerifiedLocal(config, env);
     public bool LocalLive => NotificationAcceptance.LocalLiveAllowed(config, env);
     public DateTime LocalRuntimeStartedAt => config.GetValue<DateTime?>("Notifications:LocalRuntimeStartedAt")?.ToUniversalTime() ?? DateTime.MaxValue;
-    public bool CanSendPhone(string address) => !(Acceptance || LocalLive) || NotificationAcceptance.PhoneAllowed(config, address);
-    public bool OwnerApprovalRequired => Acceptance || LocalLive || Simulated && config.GetValue<bool>("Notifications:RequireDeviceApproval");
+    public bool CanSendPhone(string address) => Regex.IsMatch(address, @"\A09[0-9]{9}\z") &&
+        (!Acceptance || NotificationAcceptance.PhoneAllowed(config, address));
+    public bool CanTestPhone(string address) => TestDeliveryAllowed && CanSendPhone(address) &&
+        (!LocalLive || NotificationAcceptance.PhoneAllowed(config, address));
+    public bool CanDeliverSms(DeliveryEnvelope envelope) => CanSendPhone(envelope.Address) &&
+        (!LocalLive || envelope.VerifiedOrderPhone == envelope.Address || CanTestPhone(envelope.Address));
+    public bool OwnerApprovalRequired => Acceptance || Simulated && config.GetValue<bool>("Notifications:RequireDeviceApproval");
     public bool AcceptanceProfile => Acceptance;
     public bool CanSendDevice(DeliveryEnvelope message) => !(Acceptance || LocalLive) ||
         Live && Guid.TryParseExact(message.Address, "D", out var subscriber) &&
@@ -45,7 +50,7 @@ internal sealed class NotificationChannels(IConfiguration config, IHostEnvironme
         return decimal.TryParse(config[key], System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0 && value <= 1000000 ? value : null;
     }
-    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone is string phone && CanSendPhone(phone),
+    public DeliveryConfiguration Status => new(Simulated, Push, Sms, PublicKey, VerifiedPhone, Sms && TestDeliveryAllowed && VerifiedPhone is string phone && CanTestPhone(phone),
         TestDeliveryAllowed, Enum.GetValues<OrderSmsTemplate>().ToDictionary(t => t.ToString(), t => BodyId(t) != null),
         OwnerApprovalRequired, AcceptanceProfile || LocalRuntime);
 }

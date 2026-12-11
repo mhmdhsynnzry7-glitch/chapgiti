@@ -14,10 +14,12 @@ export default function BookSpecFields({
   spec,
   onChange,
   order = false,
+  service,
 }: {
   spec: PrintSpec;
   onChange: (spec: PrintSpec) => void;
   order?: boolean;
+  service?: string;
 }) {
   const [removed, setRemoved] = useState("");
   const catalog = usePrintCatalog();
@@ -35,6 +37,9 @@ export default function BookSpecFields({
   const d = detailsFromSpec(spec, catalog.options),
     mode = textPrints[d.printType] ?? { bw: false, color: false };
   const format = bookSizes[spec.size];
+  const projectName = service === "booklet-printing" ? "جزوه" :
+    service === "catalog-printing" ? "کاتالوگ یا نشریه" : "کتاب";
+  const coverProject = service === "cover-design";
   const custom = format?.isCustom ?? false;
   const dimensionsChanged =
     !!format &&
@@ -115,13 +120,13 @@ export default function BookSpecFields({
       <section className="spec-section" aria-labelledby="spec-size-title">
         <div className="spec-section-heading">
           <div>
-            <h2 id="spec-size-title">قطع و ابعاد کتاب</h2>
-            <p>اندازه نهایی کتاب پس از برش</p>
+            <h2 id="spec-size-title">قطع و ابعاد {projectName}</h2>
+            <p>اندازه نهایی {projectName} پس از برش</p>
           </div>
         </div>
         <div className="spec-grid">
           <CatalogSelect
-            label="قطع کتاب"
+            label={"قطع "+projectName}
             value={spec.size}
             onChange={(size) => {
               const dimensions = bookSizes[size];
@@ -148,6 +153,8 @@ export default function BookSpecFields({
           </label>
         </div>
       </section>
+      <details className="spec-group" key={service} open={coverProject ? undefined : true}>
+        <summary hidden={!coverProject}>مشخصات متن برای محاسبهٔ ضخامت عطف و برآورد چاپ</summary>
       <section className="spec-section" aria-labelledby="spec-text-title">
         <div className="spec-section-heading">
           <div>
@@ -203,6 +210,7 @@ export default function BookSpecFields({
           </small>
         </div>
       </section>
+      </details>
       {!d.printOnly && <section className="spec-section" aria-labelledby="spec-cover-title"><div className="spec-section-heading"><h2 id="spec-cover-title">جلد و چاپ جلد</h2></div><div className="spec-grid two">
           {select("چاپ جلد", "coverPrint", coverPrints, d.printOnly)}
           {d.coverPrint !== "none" && select(

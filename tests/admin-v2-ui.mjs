@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile, open as openFile, mkdtemp, unlink, rmdir } from "node:fs/promises";
+import { mkdir, writeFile, mkdtemp, unlink, rmdir } from "node:fs/promises";
 import path from "node:path";
+import { writeSizedPdf } from "./pdf-fixture.mjs";
 import { uploadHttpBoundaries } from "./upload-http-boundaries.mjs";
 import { normalizeDigits } from "../frontend/lib/persian-digits.ts";
 
@@ -104,18 +105,8 @@ export async function adminV2Checks({ page, browser, base, apiOrigin, check, con
   try {
     for(let n=1;n<=3;n++){
       const name=path.resolve(source,"UAT-"+n+".pdf");
-      const handle=await openFile(name,"wx");
+      await writeSizedPdf(name,100*1024*1024);
       names.push(name);
-      try {
-        const bytes=100*1024*1024;
-        const header=Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%");
-        const tail=offset=>Buffer.from("xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n"+offset+"\n%%EOF\n");
-        const offset=bytes-tail(bytes).length;
-        await handle.truncate(bytes); await handle.write(header,0,header.length,0);
-        const end=Buffer.concat([Buffer.from("\n"),tail(offset)]);
-        await handle.write(end,0,end.length,offset-1);
-        assert.equal((await handle.stat()).size,bytes);
-      } finally {await handle.close();}
     }
     await form.locator('input[type="file"]').setInputFiles(names);
   await form.locator(".ticket-file-list li").nth(2).waitFor();

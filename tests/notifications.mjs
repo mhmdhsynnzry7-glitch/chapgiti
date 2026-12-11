@@ -16,8 +16,9 @@ check(developmentDelivery({}).NOTIFICATIONS_PROVIDER_MODE === "Mock" &&
   "Development defaults to mocked delivery without an explicit opt-in");
 check(wantsLocalLive(developmentDelivery({NOTIFICATIONS_PROVIDER_MODE:"Live",NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"true",
   NOTIFICATIONS_ALLOW_LIVE_TESTS:"true",SMS_ENABLED:"true"})), "explicit owner settings survive local runtime preparation");
-check(!wantsLocalLive(developmentDelivery({NOTIFICATIONS_PROVIDER_MODE:"Live",NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"true"})),
-  "local live delivery requires a separate explicit permission for manual tests");
+check(wantsLocalLive(developmentDelivery({NOTIFICATIONS_PROVIDER_MODE:"Live",NOTIFICATIONS_ALLOW_EXTERNAL_DELIVERY:"true"})) &&
+  !wantsLocalLive(developmentDelivery({NOTIFICATIONS_PROVIDER_MODE:"Live",NOTIFICATIONS_ALLOW_LIVE_TESTS:"true"})),
+  "ordinary local Live requires external delivery authorization independently of manual test permission");
 const sdkWorker = "https://sdk.pushfa.com/dynamic-v2.js?api_public_key=browser-fixture-public";
 const importWorker = url => `importScripts("${url}");`;
 check(workerPublicKey(importWorker(sdkWorker)) === "browser-fixture-public", "root worker selects its own service from the official loader");

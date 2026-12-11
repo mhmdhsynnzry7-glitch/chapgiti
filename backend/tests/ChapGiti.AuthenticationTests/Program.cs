@@ -92,9 +92,9 @@ await Suite(nameof(NotificationDeadlockScenarios), () => NotificationDeadlockSce
     try{await provider.Send(AuthFixture.Phone);throw new InvalidOperationException("HTTP failure accepted.");}
     catch(UseCaseException e){Check(e.Kind==ErrorKind.Unavailable,"provider HTTP failures cannot authenticate");}
     var protector=new OtpCodeProtector(new MelipayamakOtpOptions(config));
-    var hash=protector.Hash("challenge","phone","login","0123");
-    Check(!protector.Matches(hash,"different","phone","login","0123")&&!protector.Matches(hash,"challenge","other","login","0123")&&
-        !protector.Matches(hash,"challenge","phone","reset","0123"),"OTP digest is bound to its challenge, phone and purpose");
+    var hash=protector.Hash("challenge",AuthFixture.Phone,"login","0123");
+    Check(!protector.Matches(hash,"different",AuthFixture.Phone,"login","0123")&&!protector.Matches(hash,"challenge","09100000009","login","0123")&&
+        !protector.Matches(hash,"challenge",AuthFixture.Phone,"reset","0123"),"OTP digest is bound to its challenge, phone and purpose");
 }
 Console.WriteLine(failedSuites+" suites failed. "+checks+" authentication checks passed; no SQL connection or real SMS was used.");
 

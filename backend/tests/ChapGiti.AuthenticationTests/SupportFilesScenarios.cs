@@ -107,6 +107,7 @@ internal static class SupportFilesScenarios
             isolated.Data.Settings["orderFileMinimums"]="{\"publishing\":2}";
             using var repeat=await client.PostAsync("/api/orders",WorkflowTestData.PrintRequest(payload));
             check((int)first.StatusCode==201 && (int)repeat.StatusCode==200 && isolated.Data.Orders.Count==2,"retry of an accepted request survives an administrator increasing the minimum file count");
+            await ServiceUploadChecks.VerifySingleFilePolicies(check,client,WorkflowTestData.Pdf());
         }
         var largePdf=WorkflowTestData.Pdf(new string('x',5*1024*1024));
         using(var form=new MultipartFormDataContent())

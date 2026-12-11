@@ -108,7 +108,8 @@ export default function AdminOrderDetail({ id, back, notify, initialData }: { id
       <dl className="order-information"><div><dt>نوع خدمت</dt><dd>{orderServiceLabel(order.service)}</dd></div><div><dt>مشتری</dt><dd>{order.customer?.trim() || displayDigits(order.phone)}</dd></div><div><dt>موبایل</dt><dd><PrintingIdentifier value={order.phone}/></dd></div><div><dt>تاریخ ثبت</dt><dd>{date(order.created_at)}</dd></div><div><dt>صفحات / تیراژ</dt><dd>{order.spec.pages == null ? "ثبت نشده" : money(order.spec.pages)} / {order.spec.quantity == null ? "ثبت نشده" : money(order.spec.quantity)}</dd></div></dl>
       <BookSpecificationSummary spec={order.spec} />
       {order.spec.customerNotes && <p>{order.spec.customerNotes}</p>}
-      <p>آدرس تحویل · {order.spec.deliveryAddress || "ثبت نشده"}</p>
+      {order.spec.deliveryMethod && <p>روش تحویل · {order.spec.deliveryMethod === "pickup" ? "تحویل حضوری" : "ارسال به نشانی"}</p>}
+          {order.spec.deliveryMethod !== "pickup" && <p>آدرس تحویل · {order.spec.deliveryAddress || "ثبت نشده"}</p>}
       <EditOrderRequest key={order.version} id={id} title={order.title} status={order.status} address={order.spec.deliveryAddress} notes={order.spec.customerNotes} version={order.version} admin onSave={()=>setRevision(v=>v+1)}/>
       {order.spec.priceBreakdown && <section className="admin-cost-breakdown"><h3>جزئیات برآورد ثبت‌شده</h3>{Object.entries({ print: "چاپ متن هر جلد", binding: "صحافی هر جلد", cover: "جلد هر جلد", extras: "خدمات تکمیلی هر جلد", setup: "آماده‌سازی", discountAmount: "تخفیف", total: "برآورد کل" }).map(([key,label]) => {
         const value = order.spec.priceBreakdown?.[key as keyof NonNullable<typeof order.spec.priceBreakdown>];
